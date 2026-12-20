@@ -229,6 +229,21 @@ export default function LiveApp() {
       totals,
     }
   }, [players, scores])
+  const rankMovement = useMemo(() => {
+    const latest = scores.find((entry) => entry.visibility === 'public')
+    const movement = new Map<string, number>()
+    if (!latest) return movement
+    const previousTotals = new Map(rankings.totals)
+    previousTotals.set(latest.player_id, (previousTotals.get(latest.player_id) ?? 0) - latest.delta)
+    for (const group of [rankings.adulti, rankings.junior]) {
+      const previous = [...group].sort((a, b) => (previousTotals.get(b.id) ?? 0) - (previousTotals.get(a.id) ?? 0) || a.nickname.localeCompare(b.nickname))
+      group.forEach((player, index) => {
+        const change = previous.findIndex((item) => item.id === player.id) - index
+        if (change) movement.set(player.id, change)
+      })
+    }
+    return movement
+  }, [rankings, scores])
   const activeRank = activePlayer ? rankings[activePlayer.division].findIndex((p) => p.id === activePlayer.id) + 1 : 0
   const activeScore = activePlayer ? rankings.totals.get(activePlayer.id) ?? 0 : 0
   const availableJokers = jokers.filter((j) => j.player_id === activeId && j.status === 'available')
@@ -757,7 +772,7 @@ export default function LiveApp() {
     { id: 'var', label: 'VAR', icon: Flag },
   ] as const
   const board = rankings[division]
-  return <div className={`game-shell ${screen === 'finale' && tvMode ? 'game-shell--tv' : ''}`}>
+  return <div className={`game-shell ${(screen === 'finale' || screen === 'classifica') && tvMode ? 'game-shell--tv' : ''}`}>
     <header className="game-header"><AppMark /><div className="header-actions">{isAdmin && <button className="header-icon" type="button" aria-label="Pannello amministratore" onClick={() => setScreen('admin')}><Crown size={20} /></button>}<button className="header-icon" type="button" aria-label="Vai al feed" onClick={() => setScreen('feed')}><Bell size={20} /></button></div></header>
     <main className="game-main">
       {error && <p className="form-error" role="alert">{error}</p>}
@@ -836,7 +851,7 @@ export default function LiveApp() {
         })}
       </section>}
       {screen === 'finale' && game.presentation_active && <section className="final-page">
-        <div className="final-top"><button className="text-button" type="button" onClick={() => { setTvMode(false); setScreen('gioca') }}>← Torna alla partita</button><button className="tv-button" type="button" onClick={() => void toggleTvMode()}>{tvMode ? 'Esci da TV' : '⛶ Modalità TV'}</button></div>
+        <div className="final-top"><button className="text-button" type="button" onClick={() => { if (tvMode) void toggleTvMode(); setScreen('gioca') }}>← Torna alla partita</button><button className="tv-button" type="button" onClick={() => void toggleTvMode()}>{tvMode ? 'Esci da TV' : '⛶ Modalità TV'}</button></div>
         <span className="eyebrow">FANTAVIGILIA 2026 · GRAN FINALE</span>
         {finalStage === 0 && <div className="final-stage final-intro"><span className="final-emoji">🎉</span><h1>Che serata<br /><em>assurda.</em></h1><p>Tutte le feste hanno dato spettacolo. Prima del verdetto, riviviamo i momenti migliori.</p><div className="final-highlights">{feed.filter((event) => ['report', 'wheel', 'flash', 'jolly'].includes(event.kind)).slice(0, 5).map((event) => <p key={event.id}>✦ {event.message}</p>)}</div></div>}
         {finalStage === 1 && <div className="final-stage"><span className="final-emoji">🕵️</span><h1>I segreti<br /><em>svelati.</em></h1>{secretAwards.length ? secretAwards.map((award) => <article className="final-row" key={award.id}><strong>{players.find((player) => player.id === award.player_id)?.nickname}</strong><span>{secretRules.find((rule) => rule.id === award.rule_id)?.title} · {pointsText(secretRules.find((rule) => rule.id === award.rule_id)?.points ?? 0)} pt</span></article>) : <p>Nessun bonus segreto assegnato.</p>}</div>}
@@ -851,12 +866,24 @@ export default function LiveApp() {
         {finalStage === 5 && <div className="final-stage champion-stage"><div className="confetti" aria-hidden="true">{Array.from({ length: 28 }, (_, index) => <i key={index} style={{ left: `${(index * 37) % 100}%`, animationDelay: `${(index % 9) * .17}s`, background: ['#ffdf46','#ed3b96','#ff8b38','#8f60e7'][index % 4] }} />)}</div><span className="final-emoji">👑</span><h1>Il vincitore<br />è <em>{rankings.adulti[0]?.nickname ?? 'la festa'}!</em></h1>{rankings.adulti[0] && <><Avatar player={rankings.adulti[0]} photo={photos[rankings.adulti[0].id]} /><p>{rankings.adulti[0].holiday} · {rankings.totals.get(rankings.adulti[0].id) ?? 0} punti</p></>}<small>FantaVigilia · Tutte le feste tranne Natale</small></div>}
         <div className="final-controls"><button type="button" disabled={finalStage === 0} onClick={() => setFinalStage((stage) => stage - 1)}>Indietro</button><span>{finalStage + 1} / 6</span><button type="button" disabled={finalStage === 5} onClick={() => setFinalStage((stage) => stage + 1)}>Avanti →</button></div>
       </section>}
-      {screen === 'classifica' && <section className="screen-page"><span className="eyebrow">LA LOTTA PER IL PODIO</span><h1>Classifiche<span>.</span></h1><p>Adulti e junior giocano in due classifiche separate.</p><div className="division-switch" role="group" aria-label="Tipo di classifica"><button className={division === 'adulti' ? 'active' : ''} type="button" onClick={() => setDivision('adulti')}>Adulti</button><button className={division === 'junior' ? 'active' : ''} type="button" onClick={() => setDivision('junior')}>Junior</button></div>{game.leaderboard_hidden && !isAdmin ? <p className="empty-card">La classifica è stata oscurata per la premiazione. Suspense!</p> : <>{board[0] && <div className="leader-card"><Crown size={24} /><Avatar player={board[0]} photo={photos[board[0].id]} /><div><span className="eyebrow">IN TESTA</span><h2>{board[0].nickname}</h2><p>{board[0].holiday}</p></div><strong>{rankings.totals.get(board[0].id) ?? 0} pt</strong></div>}<div className="leader-list">{board.map((p, index) => <div className="leader-row" key={p.id}><span>{index + 1}</span><Avatar player={p} photo={photos[p.id]} /><div><strong>{p.nickname}</strong><small>{p.holiday}</small></div><strong>{rankings.totals.get(p.id) ?? 0} <small>pt</small></strong></div>)}</div></>}</section>}
+      {screen === 'classifica' && <section className="screen-page leaderboard-page">
+        <div className="leaderboard-top"><div><span className="eyebrow">LA LOTTA PER IL PODIO</span><h1>Classifiche<span>.</span></h1></div><button className="tv-button" type="button" onClick={() => void toggleTvMode()}>{tvMode ? 'Esci da TV' : '⛶ Modalità TV'}</button></div>
+        <p>Adulti e junior giocano in due classifiche separate.</p>
+        <div className="division-switch" role="group" aria-label="Tipo di classifica"><button className={division === 'adulti' ? 'active' : ''} type="button" onClick={() => setDivision('adulti')}>Adulti</button><button className={division === 'junior' ? 'active' : ''} type="button" onClick={() => setDivision('junior')}>Junior</button></div>
+        {game.leaderboard_hidden && (!isAdmin || tvMode) ? <p className="empty-card">La classifica è stata oscurata per la premiazione. Suspense!</p> : <>
+          {board.length > 0 && <div className={`podium podium-count-${Math.min(board.length, 3)}`} aria-label="Podio">
+            {[1, 0, 2].filter((index) => board[index]).map((index) => <div className={`podium-place podium-place-${index + 1}`} key={board[index].id}>
+              <span>{['🥇', '🥈', '🥉'][index]}</span><Avatar player={board[index]} photo={photos[board[index].id]} /><strong>{board[index].nickname}</strong><small>{board[index].holiday}</small><b>{rankings.totals.get(board[index].id) ?? 0} pt</b>
+            </div>)}
+          </div>}
+          <div className="leader-list">{board.map((p, index) => <div className="leader-row" key={p.id}><span>{index + 1}</span><Avatar player={p} photo={photos[p.id]} /><div><strong>{p.nickname}</strong><small>{p.holiday}</small></div><strong>{rankings.totals.get(p.id) ?? 0} <small>pt</small></strong><span className={`rank-shift ${rankMovement.get(p.id) ? rankMovement.get(p.id)! > 0 ? 'up' : 'down' : ''}`} aria-label={rankMovement.get(p.id) ? `${Math.abs(rankMovement.get(p.id)!)} posizioni ${rankMovement.get(p.id)! > 0 ? 'in salita' : 'in discesa'}` : 'Posizione invariata'}>{rankMovement.get(p.id) ? rankMovement.get(p.id)! > 0 ? '↑' : '↓' : '·'}</span></div>)}</div>
+        </>}
+      </section>}
       {screen === 'feed' && <section className="screen-page"><span className="eyebrow">NESSUNO È AL SICURO</span><h1>Feed della<br />vergogna<span>.</span></h1><p>Solo eventi convalidati dal VAR.</p><div className="feed-list">{feed.length ? feed.map((event) => <article key={event.id}><span className={`feed-chip ${event.kind === 'jolly' ? 'drama' : 'good'}`}>{event.kind === 'jolly' ? '🃏' : '★'}</span><div><small>{new Date(event.created_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}</small><h2>{event.message}</h2></div></article>) : <p className="empty-card">La vergogna non ha ancora lasciato tracce.</p>}</div></section>}
       {screen === 'var' && <section className="screen-page"><span className="eyebrow">VEDI, SEGNALA, SORRIDI</span><h1>Chiama<br />il VAR<span>.</span></h1><p>Una segnalazione per episodio. Il VAR decide e aggiorna i punti.</p><form className="var-form" onSubmit={(event) => { event.preventDefault(); if (!activePlayer) return; void run(async () => { const result = await supabase.rpc('submit_report', { p_reporter_player_id: activePlayer.id, p_target_player_id: targetId, p_rule_id: ruleId, p_note: reportNote || null }); if (result.error) throw result.error; setTargetId(''); setRuleId(''); setReportNote('') }, 'Segnalazione inviata al VAR.') }}><label htmlFor="target">Chi hai beccato?</label><select id="target" value={targetId} onChange={(e) => { setTargetId(e.target.value); setRuleId('') }} required><option value="">Seleziona un invitato</option>{players.filter((p) => p.id !== activeId).map((p) => <option value={p.id} key={p.id}>{p.nickname} · {p.division}</option>)}</select><label htmlFor="rule">Che cosa è successo?</label><select id="rule" value={ruleId} onChange={(e) => setRuleId(e.target.value)} required><option value="">Seleziona bonus o malus</option>{reportableRules.map((r) => <option value={r.id} key={r.id}>{r.title} · {pointsText(r.points)}</option>)}</select><label htmlFor="note">Raccontaci di più <small>facoltativo</small></label><textarea id="note" value={reportNote} onChange={(e) => setReportNote(e.target.value)} maxLength={1000} rows={3} placeholder="Dove e quando è successo?" /><button className="primary-button" disabled={busy || game.state !== 'active' || activePlayer?.division === 'junior'} type="submit"><Flag size={18} /> {game.state !== 'active' ? 'Disponibile a partita attiva' : activePlayer?.division === 'junior' ? 'Passa al profilo adulto' : 'Invia al VAR'}</button></form>{reports.filter((r) => r.reporter_player_id === activeId).length > 0 && <section className="simple-card"><h2>Le tue segnalazioni</h2>{reports.filter((r) => r.reporter_player_id === activeId).slice(0, 8).map((r) => <p key={r.id}>{players.find((p) => p.id === r.target_player_id)?.nickname} · {rules.find((rule) => rule.id === r.rule_id)?.title} · {r.status === 'pending' ? 'In attesa' : r.status === 'approved' ? 'Approvata' : 'Rifiutata'}</p>)}</section>}</section>}
       {screen === 'admin' && isAdmin && renderAdmin()}
     </main>
-    <nav className="bottom-nav" aria-label="Navigazione principale">{nav.map(({ id, label, icon: Icon }) => <button key={id} type="button" className={screen === id ? 'selected' : ''} onClick={() => { setScreen(id); window.scrollTo({ top: 0, behavior: 'smooth' }) }}><Icon size={21} /><span>{label}</span></button>)}</nav>
+    <nav className="bottom-nav" aria-label="Navigazione principale">{nav.map(({ id, label, icon: Icon }) => <button key={id} type="button" className={screen === id ? 'selected' : ''} onClick={() => { if (tvMode) void toggleTvMode(); setScreen(id); window.scrollTo({ top: 0, behavior: 'smooth' }) }}><Icon size={21} /><span>{label}</span></button>)}</nav>
     <span className="floating-spark" aria-hidden="true"><Sparkles size={16} /></span>
   </div>
 }

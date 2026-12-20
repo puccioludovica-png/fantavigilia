@@ -16,6 +16,7 @@
 - Nel pannello puoi correggere nomi e festività e consultare lo storico dei punti. Le modifiche manuali dei punti compaiono anche nel feed con la motivazione.
 - Se qualcuno segnala due volte lo stesso episodio, rifiuta il duplicato. Le regole una tantum e gli intervalli minimi sono controllati dal server.
 - Verso la fine, puoi oscurare la classifica per creare suspense.
+- La classifica ha una modalità TV per proiettarla durante la festa. Quando la classifica è oscurata, anche la modalità TV mostra soltanto il messaggio di suspense.
 
 ## Finale
 

@@ -2,7 +2,8 @@ import { mkdir, readFile } from 'node:fs/promises'
 import puppeteer from 'puppeteer-core'
 
 const phase = process.argv[2] ?? 'join'
-const code = (await readFile('local-secrets/inviti-testvisualfinal.csv', 'utf8')).trim().split(/\r?\n/)[1]?.split(',')[2]
+const inviteKind = process.argv[3] ?? 'testvisualfinal'
+const code = (await readFile(`local-secrets/inviti-${inviteKind}.csv`, 'utf8')).trim().split(/\r?\n/)[1]?.split(',')[2]
 if (!code) throw new Error('Invito visuale mancante')
 const browser = await puppeteer.launch({
   executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
@@ -17,6 +18,8 @@ try {
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 })
   await page.goto('http://127.0.0.1:5173', { waitUntil: 'networkidle0' })
   if (phase === 'join') {
+    await page.evaluate(() => localStorage.clear())
+    await page.reload({ waitUntil: 'networkidle0' })
     await page.type('#invite-code', code)
     await page.type('#nickname', 'TestVisualFinal')
     await page.type('#holiday', 'Carnevale')
@@ -35,6 +38,10 @@ try {
     await page.waitForSelector('.final-alert', { timeout: 30000 })
     await page.click('.final-alert')
     await page.waitForSelector('.final-stage')
+  } else if (phase === 'board') {
+    await page.waitForSelector('.bottom-nav', { timeout: 30000 })
+    await page.click('.bottom-nav button:nth-child(2)')
+    await page.waitForSelector('.leaderboard-page')
   } else throw new Error(`Fase ignota: ${phase}`)
 
   for (const width of [320, 390, 430]) {
@@ -55,6 +62,11 @@ try {
     await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 })
     await page.click('.tv-button')
     await page.screenshot({ path: 'docs/screenshots/final-winner-tv.png', fullPage: true })
+  }
+  if (phase === 'board') {
+    await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 })
+    await page.click('.leaderboard-page .tv-button')
+    await page.screenshot({ path: 'docs/screenshots/board-tv.png', fullPage: true })
   }
   if (errors.length) throw new Error(`Errori pagina: ${errors.join('; ')}`)
   console.log(`OK: ${phase}, 320/390/430 px senza overflow o pulsanti piccoli.`)
