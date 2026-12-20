@@ -1,0 +1,30 @@
+# Guida dell’organizzatrice
+
+## Prima della festa
+
+1. Apri **solo tu** il file privato `local-secrets/inviti-official.pdf` dal computer di casa. Contiene 18 schede QR personali. La prima è per te, la seconda per il co-amministratore. Gli altri 12 codici adulti vanno agli invitati adulti; i 4 junior ai rispettivi adulti.
+2. Manda a ciascuno la propria scheda in un messaggio privato, oppure stampala e consegnala all’arrivo. Non inviare tutte le schede nel gruppo della festa: ogni codice è personale e si usa una sola volta.
+3. Ogni adulto apre il link, sceglie nome, festa e foto. Per i bambini, l’adulto entra prima con il proprio codice e poi usa “Aggiungi un profilo junior”. I bambini non hanno bisogno di telefono.
+4. Tu e il co-amministratore vedrete automaticamente la scheda **Pannello VAR** dopo l’ingresso con i primi due codici. Assegna tre missioni a ogni profilo quando gli invitati sono entrati.
+5. Se vuoi provare il gioco, fallo prima di avviare la partita ufficiale. Nel pannello c’è “Azzera dati di prova”: cancella punti, Jolly usati, missioni assegnate, segnalazioni, feed, Ruota e voti, ma mantiene profili, foto e codici già usati. La funzione è disponibile solo mentre la partita è in preparazione e solo per l’organizzatrice.
+
+## Durante la festa
+
+- Premi **Avvia partita** nel Pannello VAR quando siete pronti.
+- Le segnalazioni, le missioni completate, le sfide della Ruota e i Bonus Lampo arrivano in coda al VAR. Il co-amministratore può approvarle mentre tu giochi. I punti non cambiano finché un evento da verificare non viene approvato.
+- Puoi assegnare punti manuali con un motivo, mandare annunci, regalare Jolly e giri della Ruota, attivare la Ruota e lanciare Bonus Lampo.
+- Se qualcuno segnala due volte lo stesso episodio, rifiuta il duplicato. Le regole una tantum e gli intervalli minimi sono controllati dal server.
+- Verso la fine, puoi oscurare la classifica per creare suspense.
+
+## Finale
+
+1. Apri le **votazioni** nel Pannello VAR. Ogni adulto vota una volta per categoria, senza votare se stesso o i junior che gestisce. I risultati restano segreti.
+2. Chiudi le votazioni, poi svela i risultati. Assegna gli ultimi bonus segreti e premi **Svela bonus segreti**.
+3. Premi **Concludi partita** e poi **Avvia premiazione**. Apri la modalità TV sul dispositivo collegato al televisore. Scorri le sei schermate fino al vincitore.
+
+## Link e privacy
+
+- Sito: <https://puccioludovica-png.github.io/fantavigilia/>
+- QR generico per il sito: `docs/FantaVigilia-QR.png`. Da solo non dà accesso al gioco: serve anche il codice personale.
+- Il sito funziona da telefono senza installazione; può restare online senza il computer di casa acceso. La connessione Internet resta necessaria per sincronizzare i punteggi.
+- Le foto sono in un archivio privato e vengono mostrate soltanto agli utenti entrati nella partita. Evita di condividere screenshot con le foto dei bambini fuori dal gruppo degli invitati.

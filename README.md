@@ -4,7 +4,9 @@ Web app privata per la festa del 24 dicembre 2026: tutte le feste tranne Natale.
 
 ## Stato
 
-La versione corrente offre ingresso con codice personale e foto profilo, sessione persistente, classifica adulti e junior, feed, segnalazioni VAR, missioni segrete, Jolly e un pannello amministratore iniziale. I punti sono assegnati esclusivamente tramite funzioni del database con controlli di autorizzazione. Ruota, Bonus Lampo, votazioni e premiazione animata sono ancora da sviluppare.
+La versione corrente offre ingresso con codice personale e foto profilo, sessione persistente, classifica adulti e junior, feed, segnalazioni VAR, missioni segrete, Jolly, Ruota della Sfortuna, Bonus Lampo, votazioni anonime, bonus segreti e premiazione animata. Il pannello VAR consente di gestire regole, missioni, punteggi, sfide, votazioni e fasi della partita. I punti sono assegnati esclusivamente tramite funzioni del database con controlli di autorizzazione e storico.
+
+La guida pratica per la serata è in [docs/GUIDA-ORGANIZZATRICE.md](docs/GUIDA-ORGANIZZATRICE.md).
 
 ## Sviluppo locale
 
@@ -27,4 +29,4 @@ Il codice del sito è pubblico. Le partite, le foto, le missioni e i punteggi so
 
 ## Prima della festa
 
-I 14 codici adulti e i 4 codici junior sono conservati solo in `local-secrets/inviti-official.csv`. I primi due sono riservati all’organizzatrice e al co-amministratore: il ruolo VAR viene assegnato automaticamente al primo utilizzo. Consegnare i codici in privato, provare con due telefoni e cancellare eventuali nuovi dati di test prima dell’evento. Non attivare la partita ufficiale finché queste prove non sono passate.
+I 14 codici adulti e i 4 codici junior sono conservati solo in `local-secrets/inviti-official.csv`. I primi due sono riservati all’organizzatrice e al co-amministratore: il ruolo VAR viene assegnato automaticamente al primo utilizzo. Le schede QR personali da consegnare in privato sono in `local-secrets/inviti-official.pdf`. Non pubblicare quel PDF né inviarlo in un gruppo comune. La partita è ancora in modalità di preparazione, con tutti i 18 codici ufficiali inutilizzati.
