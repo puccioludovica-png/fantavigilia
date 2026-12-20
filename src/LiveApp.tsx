@@ -352,6 +352,30 @@ export default function LiveApp() {
         </div>
       </section>
       <section className="simple-card">
+        <h2>Partecipanti <small>{players.length} / 18</small></h2>
+        <p>Correggi nome o festività se qualcuno si è registrato con un errore.</p>
+        {players.map((player) => <details className="rule-editor" key={player.id}><summary>{player.division === 'junior' ? '🧒' : '🎭'} {player.nickname} · {player.holiday}</summary>
+          <form className="admin-form" onSubmit={(event) => {
+            event.preventDefault()
+            const values = new FormData(event.currentTarget)
+            const holidayValue = String(values.get('holiday')).trim()
+            if (['natale', 'christmas', 'xmas'].includes(holidayValue.toLocaleLowerCase('it-IT'))) {
+              setError('La festività non può essere Natale.'); return
+            }
+            void run(async () => {
+              const result = await supabase.from('players').update({
+                nickname: String(values.get('nickname')).trim(),
+                holiday: holidayValue,
+              }).eq('id', player.id)
+              if (result.error) throw result.error
+            }, 'Profilo aggiornato.')
+          }}><label>Nome<input name="nickname" defaultValue={player.nickname} minLength={1} maxLength={32} required /></label>
+            <label>Festività<input name="holiday" defaultValue={player.holiday} minLength={2} maxLength={50} required /></label>
+            <button className="primary-button" type="submit" disabled={busy}>Salva profilo</button>
+          </form>
+        </details>)}
+      </section>
+      <section className="simple-card">
         <h2>Segnalazioni in attesa <small>{pendingReports.length}</small></h2>
         {pendingReports.length ? pendingReports.map((report) => <article className="admin-report" key={report.id}>
           <strong>{players.find((p) => p.id === report.target_player_id)?.nickname} · {rules.find((rule) => rule.id === report.rule_id)?.title}</strong>
@@ -619,6 +643,17 @@ export default function LiveApp() {
         <input aria-label="Motivazione" maxLength={200} placeholder="Motivazione" value={manualReason} onChange={(e) => setManualReason(e.target.value)} required />
         <button className="primary-button" disabled={busy} type="submit">Assegna punti</button>
       </form>
+      <section className="simple-card">
+        <h2>Storico punti</h2>
+        <p>Ogni assegnazione e ogni annullamento resta registrato. Le motivazioni manuali sono nel feed.</p>
+        <div className="score-history">{scores.slice(0, 60).map((entry) => <div key={entry.id}>
+          <span>{new Date(entry.created_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}</span>
+          <strong>{players.find((player) => player.id === entry.player_id)?.nickname ?? 'Partecipante'}</strong>
+          <small>{entry.reversal_of ? 'Jolly' : entry.source_type === 'report' ? 'VAR' : entry.source_type === 'mission' ? 'Missione' : entry.source_type === 'wheel' ? 'Ruota' : entry.source_type === 'flash' ? 'Lampo' : entry.source_type === 'secret' ? 'Segreto' : 'Manuale'}</small>
+          <b className={entry.delta > 0 ? 'positive' : 'negative'}>{pointsText(entry.delta)}</b>
+        </div>)}</div>
+        {!scores.length && <p>Nessun punto assegnato.</p>}
+      </section>
       <form className="simple-card admin-form" onSubmit={(event) => { event.preventDefault(); void run(async () => {
         const result = await supabase.rpc('post_announcement', { p_game_id: game.id, p_message: announcement })
         if (result.error) throw result.error

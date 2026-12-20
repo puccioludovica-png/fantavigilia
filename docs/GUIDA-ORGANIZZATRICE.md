@@ -13,6 +13,7 @@
 - Premi **Avvia partita** nel Pannello VAR quando siete pronti.
 - Le segnalazioni, le missioni completate, le sfide della Ruota e i Bonus Lampo arrivano in coda al VAR. Il co-amministratore può approvarle mentre tu giochi. I punti non cambiano finché un evento da verificare non viene approvato.
 - Puoi assegnare punti manuali con un motivo, mandare annunci, regalare Jolly e giri della Ruota, attivare la Ruota e lanciare Bonus Lampo.
+- Nel pannello puoi correggere nomi e festività e consultare lo storico dei punti. Le modifiche manuali dei punti compaiono anche nel feed con la motivazione.
 - Se qualcuno segnala due volte lo stesso episodio, rifiuta il duplicato. Le regole una tantum e gli intervalli minimi sono controllati dal server.
 - Verso la fine, puoi oscurare la classifica per creare suspense.
 
