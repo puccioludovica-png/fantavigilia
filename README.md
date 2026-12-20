@@ -4,7 +4,7 @@ Web app privata per la festa del 24 dicembre 2026: tutte le feste tranne Natale.
 
 ## Stato
 
-La versione corrente offre ingresso con codice personale e foto profilo, sessione persistente, classifica adulti e junior, feed, segnalazioni VAR, missioni segrete, Jolly, Ruota della Sfortuna, Bonus Lampo, votazioni anonime, bonus segreti e premiazione animata. Il pannello VAR consente di gestire regole, missioni, punteggi, sfide, votazioni e fasi della partita. I punti sono assegnati esclusivamente tramite funzioni del database con controlli di autorizzazione e storico.
+La versione corrente offre ingresso con codice personale e foto profilo, sessione persistente, classifica adulti e junior, feed, segnalazioni VAR con foto facoltativa privata, missioni segrete, Jolly, Ruota della Sfortuna, Bonus Lampo, votazioni anonime, bonus segreti e premiazione animata. Il pannello VAR consente di gestire regole, missioni, punteggi, sfide, votazioni e fasi della partita. I punti sono assegnati esclusivamente tramite funzioni del database con controlli di autorizzazione e storico.
 
 La guida pratica per la serata è in [docs/GUIDA-ORGANIZZATRICE.md](docs/GUIDA-ORGANIZZATRICE.md).
 

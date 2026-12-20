@@ -14,7 +14,7 @@ if (![adultCount, juniorCount].every((n) => Number.isInteger(n) && n >= 0 && n <
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const code = () => 'FV' + Array.from({ length: 12 }, () => alphabet[randomInt(alphabet.length)]).join('')
-const adminRoles = kind === 'official' ? ['owner', 'admin'] : ['testactions', 'testwheel', 'testflash', 'testflash2', 'testvotes', 'testsecret'].includes(kind) ? ['admin'] : []
+const adminRoles = kind === 'official' ? ['owner', 'admin'] : ['testactions', 'testwheel', 'testflash', 'testflash2', 'testvotes', 'testsecret', 'testevidence'].includes(kind) ? ['admin'] : []
 if (adminRoles.length > adultCount) throw new Error('Servono abbastanza inviti adulti per gli amministratori.')
 const invitations = [
   ...Array.from({ length: adultCount }, (_, index) => ({ division: 'adulti', label: adminRoles[index] === 'owner' ? 'Organizzatrice' : adminRoles[index] === 'admin' ? 'Co-amministratore' : `Adulto ${String(index + 1).padStart(2, '0')}`, role: adminRoles[index] ?? null })),

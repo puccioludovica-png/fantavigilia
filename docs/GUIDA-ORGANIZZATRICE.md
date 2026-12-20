@@ -12,6 +12,7 @@
 
 - Premi **Avvia partita** nel Pannello VAR quando siete pronti.
 - Le segnalazioni, le missioni completate, le sfide della Ruota e i Bonus Lampo arrivano in coda al VAR. Il co-amministratore può approvarle mentre tu giochi. I punti non cambiano finché un evento da verificare non viene approvato.
+- Chi segnala può allegare una foto facoltativa. Il VAR la apre dalla segnalazione e può rivederla nelle segnalazioni già esaminate. La prova è privata: la vedono soltanto chi l'ha caricata e gli amministratori.
 - Puoi assegnare punti manuali con un motivo, mandare annunci, regalare Jolly e giri della Ruota, attivare la Ruota e lanciare Bonus Lampo.
 - Nel pannello puoi correggere nomi e festività e consultare lo storico dei punti. Le modifiche manuali dei punti compaiono anche nel feed con la motivazione.
 - Se qualcuno segnala due volte lo stesso episodio, rifiuta il duplicato. Le regole una tantum e gli intervalli minimi sono controllati dal server.
@@ -30,3 +31,4 @@
 - QR generico per il sito: `docs/FantaVigilia-QR.png`. Da solo non dà accesso al gioco: serve anche il codice personale.
 - Il sito funziona da telefono senza installazione; può restare online senza il computer di casa acceso. La connessione Internet resta necessaria per sincronizzare i punteggi.
 - Le foto sono in un archivio privato e vengono mostrate soltanto agli utenti entrati nella partita. Evita di condividere screenshot con le foto dei bambini fuori dal gruppo degli invitati.
+- Le foto delle segnalazioni VAR sono in un archivio separato e privato. Non compaiono nel feed della serata.

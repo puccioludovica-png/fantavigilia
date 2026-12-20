@@ -37,3 +37,31 @@ export async function uploadProfilePhoto(gameId: string, playerId: string, file:
     URL.revokeObjectURL(objectUrl)
   }
 }
+
+export async function uploadReportEvidence(gameId: string, playerId: string, file: File): Promise<string> {
+  if (!isConfigured) throw new Error('Supabase non configurato')
+  const image = new Image()
+  const objectUrl = URL.createObjectURL(file)
+  try {
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve()
+      image.onerror = () => reject(new Error('Foto non leggibile. Prova con JPEG o PNG.'))
+      image.src = objectUrl
+    })
+    const scale = Math.min(1, 1280 / Math.max(image.naturalWidth, image.naturalHeight))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('Impossibile elaborare la foto')
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+    const blob = await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((result) => result ? resolve(result) : reject(new Error('Foto non salvata')), 'image/jpeg', 0.8))
+    const path = `${gameId}/${playerId}/${crypto.randomUUID()}.jpg`
+    const upload = await supabase.storage.from('report-evidence').upload(path, blob, {
+      contentType: 'image/jpeg', upsert: false,
+    })
+    if (upload.error) throw upload.error
+    return path
+  } finally { URL.revokeObjectURL(objectUrl) }
+}

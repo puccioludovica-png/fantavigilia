@@ -42,6 +42,10 @@ try {
     await page.waitForSelector('.bottom-nav', { timeout: 30000 })
     await page.click('.bottom-nav button:nth-child(2)')
     await page.waitForSelector('.leaderboard-page')
+  } else if (phase === 'var') {
+    await page.waitForSelector('.bottom-nav', { timeout: 30000 })
+    await page.click('.bottom-nav button:nth-child(4)')
+    await page.waitForSelector('.var-form input[type=file]')
   } else throw new Error(`Fase ignota: ${phase}`)
 
   for (const width of [320, 390, 430]) {

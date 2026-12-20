@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Bell, ChevronRight, Crown, Flag, House, LockKeyhole, Radio, Sparkles, Ticket, Trophy } from 'lucide-react'
-import { isConfigured, supabase, uploadProfilePhoto } from './lib/supabase'
+import { isConfigured, supabase, uploadProfilePhoto, uploadReportEvidence } from './lib/supabase'
 import './game.css'
 import './live.css'
 
@@ -8,7 +8,7 @@ type Screen = 'gioca' | 'classifica' | 'feed' | 'var' | 'admin' | 'ruota' | 'lam
 type Division = 'adulti' | 'junior'
 type Player = { id: string; game_id: string; nickname: string; holiday: string; division: Division; photo_path: string | null }
 type Rule = { id: string; game_id: string; category: string; title: string; points: number; once_per_player: boolean; min_interval_seconds: number; applies_to: Division | 'tutti'; active: boolean }
-type Report = { id: string; reporter_player_id: string; target_player_id: string; rule_id: string; note: string | null; status: string; created_at: string }
+type Report = { id: string; reporter_player_id: string; target_player_id: string; rule_id: string; note: string | null; evidence_path: string | null; status: string; created_at: string }
 type Score = { id: string; player_id: string; delta: number; source_type: string; source_id: string; reversal_of: string | null; visibility: 'public' | 'hidden'; created_at: string }
 type Joker = { id: string; player_id: string; status: string }
 type Feed = { id: string; kind: string; message: string; created_at: string }
@@ -56,6 +56,7 @@ export default function LiveApp() {
   const [activeId, setActiveId] = useState('')
   const [rules, setRules] = useState<Rule[]>([])
   const [reports, setReports] = useState<Report[]>([])
+  const [evidenceUrls, setEvidenceUrls] = useState<Record<string, string>>({})
   const [scores, setScores] = useState<Score[]>([])
   const [jokers, setJokers] = useState<Joker[]>([])
   const [feed, setFeed] = useState<Feed[]>([])
@@ -97,6 +98,7 @@ export default function LiveApp() {
   const [targetId, setTargetId] = useState('')
   const [ruleId, setRuleId] = useState('')
   const [reportNote, setReportNote] = useState('')
+  const [reportPhotoFile, setReportPhotoFile] = useState<File | null>(null)
   const [newRuleTitle, setNewRuleTitle] = useState('')
   const [newRulePoints, setNewRulePoints] = useState('5')
   const [manualTarget, setManualTarget] = useState('')
@@ -105,6 +107,7 @@ export default function LiveApp() {
   const [announcement, setAnnouncement] = useState('')
   const [jollyTarget, setJollyTarget] = useState('')
   const photosCache = useRef<Record<string, { url: string; expiresAt: number }>>({})
+  const evidenceCache = useRef<Record<string, { url: string; expiresAt: number }>>({})
 
   const refresh = useCallback(async () => {
     if (!isConfigured) { setLoading(false); return }
@@ -127,7 +130,7 @@ export default function LiveApp() {
     const [gameResult, rulesResult, reportsResult, scoresResult, jokersResult, feedResult, missionsResult, missionTemplatesResult, adminResult, wheelOutcomesResult, wheelCreditsResult, wheelSpinsResult, flashChallengesResult, flashClaimsResult, flashMembersResult, voteCategoriesResult, myVotesResult, secretRulesResult, secretAwardsResult] = await Promise.all([
       supabase.from('games').select('id,title,state,leaderboard_hidden,wheel_enabled,voting_state,secrets_revealed,presentation_active').eq('id', currentGameId).single(),
       supabase.from('rules').select('id,game_id,category,title,points,once_per_player,min_interval_seconds,applies_to,active').eq('game_id', currentGameId).order('category').order('title'),
-      supabase.from('reports').select('id,reporter_player_id,target_player_id,rule_id,note,status,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }),
+      supabase.from('reports').select('id,reporter_player_id,target_player_id,rule_id,note,evidence_path,status,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }),
       supabase.from('score_entries').select('id,player_id,delta,source_type,source_id,reversal_of,visibility,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }),
       supabase.from('jokers').select('id,player_id,status').eq('game_id', currentGameId),
       supabase.from('feed_events').select('id,kind,message,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }).limit(80),
@@ -154,6 +157,18 @@ export default function LiveApp() {
     setActiveId((previous) => ids.includes(previous) ? previous : ids[0])
     setRules(rulesResult.data as Rule[])
     setReports(reportsResult.data as Report[])
+    if (adminResult.data) {
+      const withPhotos = (reportsResult.data as Report[]).filter((report) => report.evidence_path).slice(0, 40)
+      const missingEvidence = withPhotos.filter((report) => !evidenceCache.current[report.evidence_path!] || evidenceCache.current[report.evidence_path!].expiresAt < Date.now())
+      if (missingEvidence.length) {
+        const signed = await Promise.all(missingEvidence.map(async (report) => {
+          const result = await supabase.storage.from('report-evidence').createSignedUrl(report.evidence_path!, 3600)
+          return [report.evidence_path!, { url: result.data?.signedUrl ?? '', expiresAt: Date.now() + 50 * 60 * 1000 }] as const
+        }))
+        evidenceCache.current = { ...evidenceCache.current, ...Object.fromEntries(signed) }
+      }
+      setEvidenceUrls(Object.fromEntries(withPhotos.map((report) => [report.id, evidenceCache.current[report.evidence_path!]?.url ?? ''])))
+    } else setEvidenceUrls({})
     setScores(scoresResult.data as Score[])
     setJokers(jokersResult.data as Joker[])
     setFeed(feedResult.data as Feed[])
@@ -395,6 +410,7 @@ export default function LiveApp() {
         {pendingReports.length ? pendingReports.map((report) => <article className="admin-report" key={report.id}>
           <strong>{players.find((p) => p.id === report.target_player_id)?.nickname} · {rules.find((rule) => rule.id === report.rule_id)?.title}</strong>
           <p>Segnala {players.find((p) => p.id === report.reporter_player_id)?.nickname}{report.note ? `: ${report.note}` : ''}</p>
+          {evidenceUrls[report.id] && <a className="evidence-link" href={evidenceUrls[report.id]} target="_blank" rel="noreferrer">📷 Apri la foto allegata</a>}
           <div className="admin-actions">
             <button type="button" disabled={busy} onClick={() => void run(async () => {
               const result = await supabase.rpc('review_report', { p_report_id: report.id, p_approve: true })
@@ -406,6 +422,13 @@ export default function LiveApp() {
             }, 'Segnalazione rifiutata.')}>Rifiuta</button>
           </div>
         </article>) : <p>Nessuna segnalazione in attesa.</p>}
+        {reports.some((report) => report.status !== 'pending') && <details className="rule-editor"><summary>Segnalazioni già esaminate</summary>
+          {reports.filter((report) => report.status !== 'pending').slice(0, 20).map((report) => <article className="admin-report" key={report.id}>
+            <strong>{players.find((player) => player.id === report.target_player_id)?.nickname} · {rules.find((rule) => rule.id === report.rule_id)?.title}</strong>
+            <p>{report.status === 'approved' ? 'Approvata' : 'Rifiutata'} · Segnala {players.find((player) => player.id === report.reporter_player_id)?.nickname}{report.note ? `: ${report.note}` : ''}</p>
+            {evidenceUrls[report.id] && <a className="evidence-link" href={evidenceUrls[report.id]} target="_blank" rel="noreferrer">📷 Rivedi la foto allegata</a>}
+          </article>)}
+        </details>}
       </section>
       <section className="simple-card">
         <h2>Missioni segrete</h2>
@@ -880,7 +903,39 @@ export default function LiveApp() {
         </>}
       </section>}
       {screen === 'feed' && <section className="screen-page"><span className="eyebrow">NESSUNO È AL SICURO</span><h1>Feed della<br />vergogna<span>.</span></h1><p>Solo eventi convalidati dal VAR.</p><div className="feed-list">{feed.length ? feed.map((event) => <article key={event.id}><span className={`feed-chip ${event.kind === 'jolly' ? 'drama' : 'good'}`}>{event.kind === 'jolly' ? '🃏' : '★'}</span><div><small>{new Date(event.created_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}</small><h2>{event.message}</h2></div></article>) : <p className="empty-card">La vergogna non ha ancora lasciato tracce.</p>}</div></section>}
-      {screen === 'var' && <section className="screen-page"><span className="eyebrow">VEDI, SEGNALA, SORRIDI</span><h1>Chiama<br />il VAR<span>.</span></h1><p>Una segnalazione per episodio. Il VAR decide e aggiorna i punti.</p><form className="var-form" onSubmit={(event) => { event.preventDefault(); if (!activePlayer) return; void run(async () => { const result = await supabase.rpc('submit_report', { p_reporter_player_id: activePlayer.id, p_target_player_id: targetId, p_rule_id: ruleId, p_note: reportNote || null }); if (result.error) throw result.error; setTargetId(''); setRuleId(''); setReportNote('') }, 'Segnalazione inviata al VAR.') }}><label htmlFor="target">Chi hai beccato?</label><select id="target" value={targetId} onChange={(e) => { setTargetId(e.target.value); setRuleId('') }} required><option value="">Seleziona un invitato</option>{players.filter((p) => p.id !== activeId).map((p) => <option value={p.id} key={p.id}>{p.nickname} · {p.division}</option>)}</select><label htmlFor="rule">Che cosa è successo?</label><select id="rule" value={ruleId} onChange={(e) => setRuleId(e.target.value)} required><option value="">Seleziona bonus o malus</option>{reportableRules.map((r) => <option value={r.id} key={r.id}>{r.title} · {pointsText(r.points)}</option>)}</select><label htmlFor="note">Raccontaci di più <small>facoltativo</small></label><textarea id="note" value={reportNote} onChange={(e) => setReportNote(e.target.value)} maxLength={1000} rows={3} placeholder="Dove e quando è successo?" /><button className="primary-button" disabled={busy || game.state !== 'active' || activePlayer?.division === 'junior'} type="submit"><Flag size={18} /> {game.state !== 'active' ? 'Disponibile a partita attiva' : activePlayer?.division === 'junior' ? 'Passa al profilo adulto' : 'Invia al VAR'}</button></form>{reports.filter((r) => r.reporter_player_id === activeId).length > 0 && <section className="simple-card"><h2>Le tue segnalazioni</h2>{reports.filter((r) => r.reporter_player_id === activeId).slice(0, 8).map((r) => <p key={r.id}>{players.find((p) => p.id === r.target_player_id)?.nickname} · {rules.find((rule) => rule.id === r.rule_id)?.title} · {r.status === 'pending' ? 'In attesa' : r.status === 'approved' ? 'Approvata' : 'Rifiutata'}</p>)}</section>}</section>}
+      {screen === 'var' && <section className="screen-page">
+        <span className="eyebrow">VEDI, SEGNALA, SORRIDI</span><h1>Chiama<br />il VAR<span>.</span></h1>
+        <p>Una segnalazione per episodio. Il VAR decide e aggiorna i punti.</p>
+        <form className="var-form" onSubmit={(event) => {
+          event.preventDefault()
+          if (!activePlayer) return
+          const form = event.currentTarget
+          void run(async () => {
+            let evidencePath: string | null = null
+            try {
+              if (reportPhotoFile) evidencePath = await uploadReportEvidence(game.id, activePlayer.id, reportPhotoFile)
+              const result = await supabase.rpc('submit_report', {
+                p_reporter_player_id: activePlayer.id, p_target_player_id: targetId,
+                p_rule_id: ruleId, p_note: reportNote || null, p_evidence_path: evidencePath,
+              })
+              if (result.error) throw result.error
+            } catch (error) {
+              if (evidencePath) await supabase.storage.from('report-evidence').remove([evidencePath])
+              throw error
+            }
+            setTargetId(''); setRuleId(''); setReportNote(''); setReportPhotoFile(null); form.reset()
+          }, 'Segnalazione inviata al VAR.')
+        }}>
+          <label htmlFor="target">Chi hai beccato?</label>
+          <select id="target" value={targetId} onChange={(e) => { setTargetId(e.target.value); setRuleId('') }} required><option value="">Seleziona un invitato</option>{players.filter((p) => p.id !== activeId).map((p) => <option value={p.id} key={p.id}>{p.nickname} · {p.division}</option>)}</select>
+          <label htmlFor="rule">Che cosa è successo?</label>
+          <select id="rule" value={ruleId} onChange={(e) => setRuleId(e.target.value)} required><option value="">Seleziona bonus o malus</option>{reportableRules.map((r) => <option value={r.id} key={r.id}>{r.title} · {pointsText(r.points)}</option>)}</select>
+          <label htmlFor="note">Raccontaci di più <small>facoltativo</small></label><textarea id="note" value={reportNote} onChange={(e) => setReportNote(e.target.value)} maxLength={1000} rows={3} placeholder="Dove e quando è successo?" />
+          <label htmlFor="report-photo">Foto dell’episodio <small>facoltativa, visibile a te e al VAR</small></label><input id="report-photo" type="file" accept="image/*" onChange={(event) => setReportPhotoFile(event.target.files?.[0] ?? null)} />
+          <button className="primary-button" disabled={busy || game.state !== 'active' || activePlayer?.division === 'junior'} type="submit"><Flag size={18} /> {game.state !== 'active' ? 'Disponibile a partita attiva' : activePlayer?.division === 'junior' ? 'Passa al profilo adulto' : 'Invia al VAR'}</button>
+        </form>
+        {reports.filter((report) => report.reporter_player_id === activeId).length > 0 && <section className="simple-card"><h2>Le tue segnalazioni</h2>{reports.filter((report) => report.reporter_player_id === activeId).slice(0, 8).map((report) => <p key={report.id}>{players.find((player) => player.id === report.target_player_id)?.nickname} · {rules.find((rule) => rule.id === report.rule_id)?.title} · {report.status === 'pending' ? 'In attesa' : report.status === 'approved' ? 'Approvata' : 'Rifiutata'}</p>)}</section>}
+      </section>}
       {screen === 'admin' && isAdmin && renderAdmin()}
     </main>
     <nav className="bottom-nav" aria-label="Navigazione principale">{nav.map(({ id, label, icon: Icon }) => <button key={id} type="button" className={screen === id ? 'selected' : ''} onClick={() => { if (tvMode) void toggleTvMode(); setScreen(id); window.scrollTo({ top: 0, behavior: 'smooth' }) }}><Icon size={21} /><span>{label}</span></button>)}</nav>
