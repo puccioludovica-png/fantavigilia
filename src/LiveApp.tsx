@@ -7,7 +7,7 @@ import './live.css'
 type Screen = 'gioca' | 'classifica' | 'feed' | 'var' | 'admin'
 type Division = 'adulti' | 'junior'
 type Player = { id: string; game_id: string; nickname: string; holiday: string; division: Division; photo_path: string | null }
-type Rule = { id: string; game_id: string; category: string; title: string; points: number; once_per_player: boolean; applies_to: Division | 'tutti'; active: boolean }
+type Rule = { id: string; game_id: string; category: string; title: string; points: number; once_per_player: boolean; min_interval_seconds: number; applies_to: Division | 'tutti'; active: boolean }
 type Report = { id: string; reporter_player_id: string; target_player_id: string; rule_id: string; note: string | null; status: string; created_at: string }
 type Score = { id: string; player_id: string; delta: number; source_type: string; source_id: string; reversal_of: string | null; created_at: string }
 type Joker = { id: string; player_id: string; status: string }
@@ -18,6 +18,7 @@ type FormMode = 'main' | 'junior'
 
 const messageFrom = (error: unknown) => error instanceof Error ? error.message : String(error)
 const pointsText = (points: number) => `${points > 0 ? '+' : ''}${points}`
+const codeFromLink = new URLSearchParams(window.location.hash.slice(1)).get('code')?.toUpperCase() ?? ''
 
 function Avatar({ player, photo }: { player: Player; photo?: string }) {
   return photo
@@ -47,9 +48,10 @@ export default function LiveApp() {
   const [feed, setFeed] = useState<Feed[]>([])
   const [missions, setMissions] = useState<Mission[]>([])
   const [isAdmin, setIsAdmin] = useState(false)
+  const [adminRole, setAdminRole] = useState<'owner' | 'admin' | null>(null)
   const [photos, setPhotos] = useState<Record<string, string>>({})
-  const [formMode, setFormMode] = useState<FormMode>('main')
-  const [code, setCode] = useState('')
+  const [formMode, setFormMode] = useState<FormMode>(codeFromLink ? 'junior' : 'main')
+  const [code, setCode] = useState(codeFromLink)
   const [nickname, setNickname] = useState('')
   const [holiday, setHoliday] = useState('')
   const [photoFile, setPhotoFile] = useState<File | null>(null)
@@ -61,6 +63,8 @@ export default function LiveApp() {
   const [manualTarget, setManualTarget] = useState('')
   const [manualPoints, setManualPoints] = useState('')
   const [manualReason, setManualReason] = useState('')
+  const [announcement, setAnnouncement] = useState('')
+  const [jollyTarget, setJollyTarget] = useState('')
   const photosCache = useRef<Record<string, { url: string; expiresAt: number }>>({})
 
   const refresh = useCallback(async () => {
@@ -83,7 +87,7 @@ export default function LiveApp() {
     if (!currentGameId) { setLoading(false); return }
     const [gameResult, rulesResult, reportsResult, scoresResult, jokersResult, feedResult, missionsResult, adminResult] = await Promise.all([
       supabase.from('games').select('id,title,state,leaderboard_hidden').eq('id', currentGameId).single(),
-      supabase.from('rules').select('id,game_id,category,title,points,once_per_player,applies_to,active').eq('game_id', currentGameId).order('category').order('title'),
+      supabase.from('rules').select('id,game_id,category,title,points,once_per_player,min_interval_seconds,applies_to,active').eq('game_id', currentGameId).order('category').order('title'),
       supabase.from('reports').select('id,reporter_player_id,target_player_id,rule_id,note,status,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }),
       supabase.from('score_entries').select('id,player_id,delta,source_type,source_id,reversal_of,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }),
       supabase.from('jokers').select('id,player_id,status').eq('game_id', currentGameId),
@@ -104,6 +108,7 @@ export default function LiveApp() {
     setFeed(feedResult.data as Feed[])
     setMissions(missionsResult.data as Mission[])
     setIsAdmin(Boolean(adminResult.data))
+    setAdminRole((adminResult.data?.role as 'owner' | 'admin' | undefined) ?? null)
     const missing = allPlayers.filter((p) => p.photo_path && (!photosCache.current[p.photo_path] || photosCache.current[p.photo_path].expiresAt < Date.now()))
     if (missing.length) {
       const signed = await Promise.all(missing.map(async (p) => {
@@ -121,6 +126,15 @@ export default function LiveApp() {
     const timer = window.setInterval(() => refresh().catch(() => undefined), 20000)
     return () => window.clearInterval(timer)
   }, [refresh])
+
+  useEffect(() => {
+    const readInvite = () => {
+      const next = new URLSearchParams(window.location.hash.slice(1)).get('code')
+      if (next) { setCode(next.toUpperCase()); setFormMode('junior') }
+    }
+    window.addEventListener('hashchange', readInvite)
+    return () => window.removeEventListener('hashchange', readInvite)
+  }, [])
 
   const gameId = game?.id
   useEffect(() => {
@@ -172,6 +186,7 @@ export default function LiveApp() {
       const player = await supabase.from('players').select('game_id').eq('id', result.data as string).single()
       if (player.error) throw player.error
       await uploadProfilePhoto(player.data.game_id, result.data as string, photoFile)
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
       setCode(''); setNickname(''); setHoliday(''); setPhotoFile(null); setFormMode('main')
     }, 'Profilo creato. Benvenuta o benvenuto alla festa!')
   }
@@ -252,6 +267,24 @@ export default function LiveApp() {
         <input aria-label="Motivazione" maxLength={200} placeholder="Motivazione" value={manualReason} onChange={(e) => setManualReason(e.target.value)} required />
         <button className="primary-button" disabled={busy} type="submit">Assegna punti</button>
       </form>
+      <form className="simple-card admin-form" onSubmit={(event) => { event.preventDefault(); void run(async () => {
+        const result = await supabase.rpc('post_announcement', { p_game_id: game.id, p_message: announcement })
+        if (result.error) throw result.error
+        setAnnouncement('')
+      }, 'Annuncio pubblicato nel feed.') }}>
+        <h2>Annuncio a tutti</h2>
+        <input aria-label="Messaggio dell’annuncio" maxLength={400} placeholder="Il VAR ha qualcosa da dire…" value={announcement} onChange={(e) => setAnnouncement(e.target.value)} required />
+        <button className="primary-button" disabled={busy} type="submit">Pubblica annuncio</button>
+      </form>
+      <form className="simple-card admin-form" onSubmit={(event) => { event.preventDefault(); void run(async () => {
+        const result = await supabase.rpc('grant_jolly', { p_player_id: jollyTarget })
+        if (result.error) throw result.error
+        setJollyTarget('')
+      }, 'Jolly extra assegnato.') }}>
+        <h2>Regala un Jolly</h2>
+        <select aria-label="Destinatario del Jolly" value={jollyTarget} onChange={(e) => setJollyTarget(e.target.value)} required><option value="">Scegli partecipante</option>{players.map((player) => <option key={player.id} value={player.id}>{player.nickname}</option>)}</select>
+        <button className="primary-button" disabled={busy} type="submit">Assegna Jolly</button>
+      </form>
       <section className="simple-card">
         <h2>Regole</h2>
         {rules.map((rule) => <details className="rule-editor" key={rule.id}><summary>{rule.active ? '● ' : '○ '}{rule.title} · {pointsText(rule.points)} pt</summary>
@@ -265,6 +298,7 @@ export default function LiveApp() {
                 category: String(values.get('category')),
                 applies_to: String(values.get('applies_to')),
                 once_per_player: values.has('once'),
+                min_interval_seconds: Number(values.get('interval')) * 60,
                 active: values.has('active'),
               }).eq('id', rule.id)
               if (result.error) throw result.error
@@ -274,6 +308,7 @@ export default function LiveApp() {
             <label>Punti<input name="points" type="number" defaultValue={rule.points} min={-100} max={100} required /></label>
             <label>Categoria<select name="category" defaultValue={rule.category}>{['outfit', 'parole', 'comportamenti', 'speciale', 'junior'].map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
             <label>Valida per<select name="applies_to" defaultValue={rule.applies_to}><option value="adulti">Adulti</option><option value="junior">Junior</option><option value="tutti">Tutti</option></select></label>
+            <label>Minuti tra episodi ripetuti<input name="interval" type="number" min="0" max="1440" defaultValue={Math.round(rule.min_interval_seconds / 60)} /></label>
             <label className="check-row"><input name="once" type="checkbox" defaultChecked={rule.once_per_player} />Una sola volta per persona</label>
             <label className="check-row"><input name="active" type="checkbox" defaultChecked={rule.active} />Regola attiva</label>
             <div className="admin-actions"><button type="submit" disabled={busy}>Salva</button><button type="button" disabled={busy} onClick={() => {
@@ -295,6 +330,16 @@ export default function LiveApp() {
         <input aria-label="Punti regola" type="number" min="-100" max="100" value={newRulePoints} onChange={(e) => setNewRulePoints(e.target.value)} required />
         <button className="primary-button" disabled={busy} type="submit">Aggiungi regola</button>
       </form>
+      {adminRole === 'owner' && game.state === 'setup' && <section className="simple-card danger-card">
+        <h2>Azzeramento prove</h2>
+        <p>Rimette punti, Jolly, missioni e feed a zero. Mantiene partecipanti, foto e codici già usati.</p>
+        <button type="button" disabled={busy} onClick={() => {
+          if (window.prompt('Per azzerare le prove scrivi AZZERA') === 'AZZERA') void run(async () => {
+            const result = await supabase.rpc('reset_test_data', { p_game_id: game.id })
+            if (result.error) throw result.error
+          }, 'Dati di prova azzerati.')
+        }}>Azzera prove</button>
+      </section>}
     </section>
   }
 
@@ -304,9 +349,9 @@ export default function LiveApp() {
     <header className="game-header"><AppMark /></header>
     <main className="game-main">
       <section className="party-hero"><span className="hero-kicker">24 DICEMBRE · LA PARTITA</span><h1>Tutte le feste.<br /><em>Tranne una.</em></h1><p>Entra con il tuo codice personale e preparati a far parlare di te.</p></section>
-      {formMode === 'junior' && <button className="text-button" type="button" onClick={() => setFormMode('main')}>← Torna alla partita</button>}
+      {formMode === 'junior' && game && <button className="text-button" type="button" onClick={() => setFormMode('main')}>← Torna alla partita</button>}
       <form className="var-form join-form" onSubmit={join}>
-        <h2>{formMode === 'junior' ? 'Aggiungi un junior' : 'Entra nella festa'}</h2>
+        <h2>{formMode === 'junior' && game ? 'Aggiungi un junior' : 'Entra nella festa'}</h2>
         <label htmlFor="invite-code">Codice personale</label><input id="invite-code" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="FV••••••••••••" autoComplete="off" required />
         <label htmlFor="nickname">Nome o nickname</label><input id="nickname" value={nickname} onChange={(e) => setNickname(e.target.value)} maxLength={32} placeholder="Come ti chiami?" required />
         <label htmlFor="holiday">Festività rappresentata</label><input id="holiday" value={holiday} onChange={(e) => setHoliday(e.target.value)} maxLength={50} placeholder="Pasqua, Halloween, Carnevale…" required />

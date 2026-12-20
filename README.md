@@ -27,4 +27,4 @@ Il codice del sito è pubblico. Le partite, le foto, le missioni e i punteggi so
 
 ## Prima della festa
 
-Generare i 14 codici adulti e i 4 codici junior, consegnarli in privato, promuovere i due utenti amministratori, eseguire le prove con due telefoni e cancellare i dati dei test. Non attivare la partita ufficiale finché queste prove non sono passate.
+I 14 codici adulti e i 4 codici junior sono conservati solo in `local-secrets/inviti-official.csv`. I primi due sono riservati all’organizzatrice e al co-amministratore: il ruolo VAR viene assegnato automaticamente al primo utilizzo. Consegnare i codici in privato, provare con due telefoni e cancellare eventuali nuovi dati di test prima dell’evento. Non attivare la partita ufficiale finché queste prove non sono passate.

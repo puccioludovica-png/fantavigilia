@@ -14,16 +14,18 @@ if (![adultCount, juniorCount].every((n) => Number.isInteger(n) && n >= 0 && n <
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const code = () => 'FV' + Array.from({ length: 12 }, () => alphabet[randomInt(alphabet.length)]).join('')
+const adminRoles = kind === 'official' ? ['owner', 'admin'] : kind === 'testactions' ? ['admin'] : []
+if (adminRoles.length > adultCount) throw new Error('Servono abbastanza inviti adulti per gli amministratori.')
 const invitations = [
-  ...Array.from({ length: adultCount }, (_, index) => ({ division: 'adulti', label: `Adulto ${String(index + 1).padStart(2, '0')}` })),
-  ...Array.from({ length: juniorCount }, (_, index) => ({ division: 'junior', label: `Junior ${String(index + 1).padStart(2, '0')}` })),
+  ...Array.from({ length: adultCount }, (_, index) => ({ division: 'adulti', label: adminRoles[index] === 'owner' ? 'Organizzatrice' : adminRoles[index] === 'admin' ? 'Co-amministratore' : `Adulto ${String(index + 1).padStart(2, '0')}`, role: adminRoles[index] ?? null })),
+  ...Array.from({ length: juniorCount }, (_, index) => ({ division: 'junior', label: `Junior ${String(index + 1).padStart(2, '0')}`, role: null })),
 ].map((item) => ({ ...item, code: code() }))
 
 await mkdir('local-secrets', { recursive: true })
 const stem = `local-secrets/inviti-${kind}`
 const csv = ['divisione,etichetta,codice', ...invitations.map(({ division, label, code: value }) => `${division},${label},${value}`)].join('\n') + '\n'
-const sql = invitations.map(({ division, label, code: value }) =>
-  `insert into private.invitation_codes (game_id, code_hash, division, label) values ('${gameId}', encode(extensions.digest('${value}'::bytea, 'sha256'), 'hex'), '${division}', '${label}');`
+const sql = invitations.map(({ division, label, role, code: value }) =>
+  `insert into private.invitation_codes (game_id, code_hash, division, label, admin_role) values ('${gameId}', encode(extensions.digest('${value}'::bytea, 'sha256'), 'hex'), '${division}', '${label}', ${role ? `'${role}'` : 'null'});`
 ).join('\n') + '\n'
 await writeFile(`${stem}.csv`, csv, { flag: 'wx' })
 await writeFile(`${stem}.sql`, sql, { flag: 'wx' })
