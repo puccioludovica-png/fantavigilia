@@ -64,6 +64,7 @@ export default function LiveApp() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [confirmReset, setConfirmReset] = useState(false)
   const [screen, setScreen] = useState<Screen>('gioca')
   const [division, setDivision] = useState<Division>('adulti')
   const [game, setGame] = useState<Game | null>(null)
@@ -352,6 +353,7 @@ export default function LiveApp() {
     const evidencePaths = [...new Set(reports.map((report) => report.evidence_path).filter((path): path is string => Boolean(path)))]
     const reset = await supabase.rpc('reset_test_data', { p_game_id: game.id })
     if (reset.error) throw reset.error
+    setConfirmReset(false)
     for (let index = 0; index < evidencePaths.length; index += 50) {
       const removed = await supabase.storage.from('report-evidence').remove(evidencePaths.slice(index, index + 50))
       if (removed.error) throw new Error('Prova azzerata, ma alcune foto VAR di prova non sono state eliminate. Contatta l’organizzatrice.')
@@ -958,9 +960,14 @@ export default function LiveApp() {
       {adminRole === 'owner' && !game.official_started_at && (game.state === 'setup' || game.practice_mode) && <section className="simple-card danger-card">
         <h2>{game.practice_mode ? 'Termina e azzera la prova' : 'Azzeramento prove'}</h2>
         <p>Riporta il gioco in preparazione e cancella i risultati della simulazione. Mantiene partecipanti, foto profilo e codici già usati. Non sarà disponibile dopo l’avvio ufficiale.</p>
-        <button type="button" disabled={busy} onClick={() => {
-          if (window.prompt('Per cancellare tutti i punti e gli eventi di prova scrivi AZZERA PROVA') === 'AZZERA PROVA') void run(resetPracticeAndEvidence, 'Prova azzerata. Il gioco è di nuovo in preparazione.')
-        }}>{game.practice_mode ? 'Azzera e torna in preparazione' : 'Azzera dati di prova'}</button>
+        {confirmReset ? <div className="reset-confirm" role="group" aria-label="Conferma azzeramento prove">
+          <strong>Vuoi cancellare i risultati della prova?</strong>
+          <p>Verranno rimossi punti, feed, segnalazioni, missioni, outfit dichiarati e voti di prova. Profili, foto e codici d’ingresso rimarranno.</p>
+          <div className="reset-confirm-actions">
+            <button type="button" disabled={busy} onClick={() => setConfirmReset(false)}>Annulla</button>
+            <button type="button" disabled={busy} onClick={() => void run(resetPracticeAndEvidence, 'Prova azzerata: tutti i punti e il feed sono vuoti. I profili restano pronti per la festa.')}>Conferma azzeramento</button>
+          </div>
+        </div> : <button type="button" disabled={busy} onClick={() => setConfirmReset(true)}>{game.practice_mode ? 'Azzera e torna in preparazione' : 'Azzera dati di prova'}</button>}
       </section>}
     </section>
   }

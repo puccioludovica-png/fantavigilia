@@ -8,7 +8,7 @@
    Dopo l’ingresso, la scheda **Profilo** nella barra in basso permette di cambiare nome, festività e foto. Chi gestisce un junior può selezionare il profilo del bambino e modificarlo allo stesso modo.
 4. Tu e il co-amministratore vedrete automaticamente la scheda **Pannello VAR** dopo l’ingresso con i primi due codici.
 5. Premi **Avvia prova** nel Pannello VAR. Anche le attività già inserite in preparazione entrano nella simulazione. Durante la prova puoi assegnare missioni e simulare con il co-amministratore segnalazioni, Jolly, Ruota, Bonus Lampo e votazioni. La scritta **MODALITÀ PROVA** resta visibile a tutti.
-6. Finita la simulazione, premi **Azzera e torna in preparazione** e scrivi `AZZERA PROVA`. Vengono cancellati punti, Jolly usati, missioni assegnate, segnalazioni e relative foto, feed, notifiche, Ruota e voti. Restano profili, foto profilo e codici già usati. L’azzeramento è riservato all’organizzatrice e non sarà più possibile dopo l’avvio ufficiale.
+6. Finita la simulazione, premi **Azzera e torna in preparazione**, leggi il riepilogo e premi **Conferma azzeramento**. Vengono cancellati punti, Jolly usati, missioni assegnate, segnalazioni e relative foto, feed, notifiche, Ruota e voti. Restano profili, foto profilo e codici già usati. L’azzeramento è riservato all’organizzatrice e non sarà più possibile dopo l’avvio ufficiale.
 7. Quando gli invitati sono entrati, usa **Missioni segrete → Assegna a tutti i profili senza missioni**: ogni profilo riceve tre missioni casuali adatte alla propria classifica. I ritardatari si possono assegnare singolarmente. Poi premi **Avvia partita ufficiale** e scrivi `PARTITA` solo quando tutti sono pronti. Da quel momento i risultati sono definitivi.
 
 ## Durante la festa
