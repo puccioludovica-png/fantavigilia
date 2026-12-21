@@ -31,7 +31,12 @@ type SecretAward = { id: string; rule_id: string; player_id: string; created_at:
 type OutfitClaim = { id: string; player_id: string; declared_rule_ids: string[]; approved_rule_ids: string[]; status: 'pending' | 'approved' | 'rejected' }
 type FormMode = 'main' | 'junior'
 
-const messageFrom = (error: unknown) => error instanceof Error ? error.message : String(error)
+const messageFrom = (error: unknown) => {
+  if (error instanceof Error) return error.message
+  if (typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string') return error.message
+  if (typeof error === 'string') return error
+  return 'Si è verificato un errore. Riprova tra poco.'
+}
 const pointsText = (points: number) => `${points > 0 ? '+' : ''}${points}`
 const notificationEmoji = (kind: string) => ({ announcement: '📣', flash: '⚡', vote: '🗳️', wheel: '🎰', final: '👑', outfit: '👗', mission: '🔒', var: '🐍', game: '🎉' })[kind as 'announcement'] ?? '🔔'
 const reportCategories = [
@@ -437,6 +442,7 @@ export default function LiveApp() {
       <p>Le richieste sono già in coda. Approva solo quando hai verificato l’episodio.</p>
       <section className="simple-card">
         <h2>Partita</h2><p>Stato: <strong>{game.practice_mode ? game.state === 'active' ? 'Prova in corso' : 'Prova conclusa' : game.state === 'setup' ? 'In preparazione' : game.state === 'active' ? 'Partita ufficiale in corso' : 'Partita conclusa'}</strong></p>
+        {adminRole === 'owner' && game.state === 'setup' && (scores.length > 0 || outfitClaims.length > 0 || missions.length > 0 || reports.length > 0) && <p>Le attività già inserite entreranno nella prova. Quando azzererai la prova, saranno cancellati punti, outfit dichiarati, missioni e segnalazioni; profili e foto resteranno.</p>}
         <div className="admin-actions">
           {adminRole === 'owner' && game.state === 'setup' && !game.official_started_at && <>
             <button type="button" disabled={busy} onClick={() => void run(async () => {
