@@ -12,7 +12,7 @@ type Report = { id: string; reporter_player_id: string; target_player_id: string
 type ReportAppeal = { id: string; report_id: string; player_id: string; note: string; status: 'pending' | 'accepted' | 'upheld'; review_note: string | null; created_at: string }
 type Score = { id: string; player_id: string; delta: number; source_type: string; source_id: string; reversal_of: string | null; visibility: 'public' | 'hidden'; jolly_cancellable: boolean; created_at: string }
 type Joker = { id: string; player_id: string; status: string }
-type Feed = { id: string; kind: string; message: string; created_at: string }
+type Feed = { id: string; kind: string; message: string; author_player_id: string | null; visibility: 'public' | 'hidden'; created_at: string }
 type AppNotification = { id: string; kind: string; message: string; screen: Screen; read_at: string | null; created_at: string }
 type Mission = { id: string; player_id: string; title: string; points: number; status: string; claim_note: string | null }
 type MissionTemplate = { id: string; title: string; points: number; division: Division | 'tutti'; active: boolean }
@@ -46,7 +46,8 @@ const reportCategories = [
   { id: 'speciale', label: '✨ Speciali' },
   { id: 'junior', label: '🧒 Junior' },
 ] as const
-const codeFromLink = new URLSearchParams(window.location.hash.slice(1)).get('code')?.toUpperCase() ?? ''
+const inviteFromLink = () => new URLSearchParams(window.location.hash.slice(1))
+const codeFromLink = inviteFromLink().get('code')?.toUpperCase() ?? ''
 const initialClock = Date.now()
 
 function Avatar({ player, photo }: { player: Player; photo?: string }) {
@@ -118,8 +119,10 @@ export default function LiveApp() {
   const [isAdmin, setIsAdmin] = useState(false)
   const [adminRole, setAdminRole] = useState<'owner' | 'admin' | null>(null)
   const [photos, setPhotos] = useState<Record<string, string>>({})
-  const [formMode, setFormMode] = useState<FormMode>(codeFromLink ? 'junior' : 'main')
+  const [formMode, setFormMode] = useState<FormMode>(inviteFromLink().get('division') === 'junior' ? 'junior' : 'main')
+  const [entryMode, setEntryMode] = useState<'login' | 'register'>('login')
   const [code, setCode] = useState(codeFromLink)
+  const [feedDraft, setFeedDraft] = useState('')
   const [nickname, setNickname] = useState('')
   const [holiday, setHoliday] = useState('')
   const [photoFile, setPhotoFile] = useState<File | null>(null)
@@ -163,7 +166,7 @@ export default function LiveApp() {
       supabase.from('report_appeals').select('id,report_id,player_id,note,status,review_note,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }),
       supabase.from('score_entries').select('id,player_id,delta,source_type,source_id,reversal_of,visibility,jolly_cancellable,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }),
       supabase.from('jokers').select('id,player_id,status').eq('game_id', currentGameId),
-      supabase.from('feed_events').select('id,kind,message,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }).limit(80),
+      supabase.from('feed_events').select('id,kind,message,author_player_id,visibility,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }).limit(80),
       supabase.from('mission_assignments').select('id,player_id,title,points,status,claim_note').eq('game_id', currentGameId),
       supabase.from('mission_templates').select('id,title,points,division,active').eq('game_id', currentGameId).order('created_at'),
       supabase.from('admin_memberships').select('role').eq('game_id', currentGameId).maybeSingle(),
@@ -252,7 +255,11 @@ export default function LiveApp() {
   useEffect(() => {
     const readInvite = () => {
       const next = new URLSearchParams(window.location.hash.slice(1)).get('code')
-      if (next) { setCode(next.toUpperCase()); setFormMode('junior') }
+      if (next) {
+        setCode(next.toUpperCase())
+        setFormMode(new URLSearchParams(window.location.hash.slice(1)).get('division') === 'junior' ? 'junior' : 'main')
+        setEntryMode('login')
+      }
     }
     window.addEventListener('hashchange', readInvite)
     return () => window.removeEventListener('hashchange', readInvite)
@@ -431,8 +438,47 @@ export default function LiveApp() {
       setOutfitSelection([])
       setScreen('outfit')
       window.history.replaceState(null, '', window.location.pathname + window.location.search)
-      setCode(''); setNickname(''); setHoliday(''); setPhotoFile(null); setFormMode('main')
+      setCode(''); setNickname(''); setHoliday(''); setPhotoFile(null); setFormMode('main'); setEntryMode('login')
     }, 'Profilo creato. Benvenuta o benvenuto alla festa!')
+  }
+
+  async function login(event: React.FormEvent) {
+    event.preventDefault()
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const session = await supabase.auth.getSession()
+      if (session.error) throw session.error
+      if (!session.data.session) {
+        const signed = await supabase.auth.signInAnonymously()
+        if (signed.error) throw signed.error
+      }
+      const result = await supabase.rpc('login_with_code', { p_code: code })
+      if (result.error) {
+        if (result.error.message.includes('CODICE_DA_REGISTRARE')) {
+          setEntryMode('register')
+          setNotice('Questo codice è nuovo. Completa l’iscrizione con nome, festa e foto.')
+          return
+        }
+        throw result.error
+      }
+      setActiveId(result.data as string)
+      setFormMode('main')
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+      setCode('')
+      await refresh()
+      setNotice('Bentornata o bentornato alla festa!')
+    } catch (err) { setError(messageFrom(err)) }
+    finally { setBusy(false) }
+  }
+
+  async function shareFeedEvent(message: string) {
+    const text = `🎉 FantaVigilia\n${message}\nApri la partita: https://puccioludovica-png.github.io/fantavigilia/`
+    try {
+      if (navigator.share) await navigator.share({ text })
+      else window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer')
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === 'AbortError')) setError(messageFrom(err))
+    }
   }
 
   function renderQuickVar() {
@@ -979,8 +1025,17 @@ export default function LiveApp() {
     <main className="game-main">
       <section className="party-hero"><span className="hero-kicker">24 DICEMBRE · LA PARTITA</span><h1>Tutte le feste.<br /><em>Tranne una.</em></h1><p>Entra con il tuo codice personale e preparati a far parlare di te.</p></section>
       {formMode === 'junior' && game && <button className="text-button" type="button" onClick={() => setFormMode('main')}>← Torna alla partita</button>}
-      <form className="var-form join-form" onSubmit={join}>
-        <h2>{formMode === 'junior' && game ? 'Aggiungi un junior' : 'Entra nella festa'}</h2>
+      {formMode !== 'junior' && entryMode === 'login' ? <form className="var-form join-form" onSubmit={login}>
+        <h2>Accedi alla partita</h2>
+        <p>Hai già creato il profilo? Inserisci il tuo codice personale. Se hai scansionato il QR, è già compilato.</p>
+        <label htmlFor="invite-code">Codice personale</label><input id="invite-code" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="FV••••••••••••" autoComplete="off" required />
+        {error && <p className="form-error" role="alert">{error}</p>}
+        {notice && <p className="form-notice" role="status">{notice}</p>}
+        <button className="primary-button" disabled={busy} type="submit">{busy ? 'Accesso in corso…' : 'Accedi con il codice'} <ChevronRight size={18} /></button>
+        <button className="text-button" type="button" onClick={() => { setEntryMode('register'); setError(''); setNotice('') }}>È la prima volta? Crea il profilo</button>
+      </form> : <form className="var-form join-form" onSubmit={join}>
+        <h2>{formMode === 'junior' && game ? 'Aggiungi un junior' : 'Crea il tuo profilo'}</h2>
+        {formMode === 'junior' && !game && <p>Per registrare un junior, un adulto deve prima entrare con il proprio codice sullo stesso telefono.</p>}
         <label htmlFor="invite-code">Codice personale</label><input id="invite-code" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="FV••••••••••••" autoComplete="off" required />
         <label htmlFor="nickname">Nome o nickname</label><input id="nickname" value={nickname} onChange={(e) => setNickname(e.target.value)} maxLength={32} placeholder="Come ti chiami?" required />
         <label htmlFor="holiday">Festività rappresentata</label><input id="holiday" value={holiday} onChange={(e) => setHoliday(e.target.value)} maxLength={50} placeholder="Pasqua, Halloween, Carnevale…" required />
@@ -988,8 +1043,10 @@ export default function LiveApp() {
         <details className="rules-details"><summary>Leggi il regolamento</summary><p>Vesti la tua festa preferita, escluso il Natale. Bonus e malus si ottengono solo dopo la convalida del VAR. Puoi segnalare gli altri, ma non te stesso. Il Jolly annulla un malus. Missioni e sorprese saranno rivelate durante la serata. Gioca con ironia e rispetto: nessuna prova deve mettere a disagio gli invitati.</p></details>
         <a className="guide-link" href="./guida.html" target="_blank" rel="noreferrer">📖 Guida rapida per gli invitati</a>
         {error && <p className="form-error" role="alert">{error}</p>}
+        {notice && <p className="form-notice" role="status">{notice}</p>}
         <button className="primary-button" disabled={busy} type="submit">{busy ? 'Ingresso in corso…' : 'Entra nella partita'} <ChevronRight size={18} /></button>
-      </form>
+        {formMode !== 'junior' && <button className="text-button" type="button" onClick={() => { setEntryMode('login'); setError(''); setNotice('') }}>Hai già un profilo? Accedi con il codice</button>}
+      </form>}
     </main>
   </div>
 
@@ -1059,6 +1116,11 @@ export default function LiveApp() {
           <button className="primary-button" type="submit" disabled={busy}>Salva le modifiche</button>
         </form>
         <button className="outfit-cta" type="button" onClick={() => openOutfit()}><span>👗</span><div><strong>Checklist dell’outfit</strong><small>{activeOutfitClaim?.status === 'approved' ? `${pointsText(approvedOutfitPoints)} punti convalidati` : 'Dichiara gli elementi e vedi il totale provvisorio'}</small></div><ChevronRight size={20} /></button>
+        <button className="text-button" type="button" disabled={busy} onClick={() => void run(async () => {
+          const result = await supabase.auth.signOut()
+          if (result.error) throw result.error
+          setScreen('gioca'); setCode(''); setEntryMode('login')
+        }, 'Sei uscita o uscito. Puoi rientrare con il tuo codice personale.')}>Esci e accedi con un altro codice</button>
       </section>}
       {screen === 'outfit' && activePlayer && <section className="screen-page outfit-page">
         <button className="text-button" type="button" onClick={() => setScreen('gioca')}>← Torna alla partita</button>
@@ -1199,7 +1261,29 @@ export default function LiveApp() {
           window.scrollTo({ top: 0, behavior: 'smooth' })
         })}><span className="notification-emoji">{notificationEmoji(item.kind)}</span><span className="notification-copy"><small>{new Date(item.created_at).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</small><strong>{item.message}</strong></span><ChevronRight size={17} /></button>) : <p className="empty-card">Nessuna notifica per ora. La festa deve ancora scaldarsi.</p>}</div>
       </section>}
-      {screen === 'feed' && <section className="screen-page"><span className="eyebrow">NESSUNO È AL SICURO</span><h1>Feed della<br />vergogna<span>.</span></h1><p>Solo eventi convalidati dal VAR.</p><div className="feed-list">{feed.length ? feed.map((event) => <article key={event.id}><span className={`feed-chip ${event.kind === 'jolly' ? 'drama' : 'good'}`}>{event.kind === 'jolly' ? '🃏' : '★'}</span><div><small>{new Date(event.created_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}</small><h2>{event.message}</h2></div></article>) : <p className="empty-card">La vergogna non ha ancora lasciato tracce.</p>}</div></section>}
+      {screen === 'feed' && <section className="screen-page"><span className="eyebrow">NESSUNO È AL SICURO</span><h1>Feed della<br />vergogna<span>.</span></h1><p>Eventi del gioco e messaggi degli invitati.</p>
+        {activePlayer && <form className="feed-compose simple-card" onSubmit={(event) => { event.preventDefault(); void run(async () => {
+          const result = await supabase.rpc('post_feed_message', { p_player_id: activeId, p_message: feedDraft })
+          if (result.error) throw result.error
+          setFeedDraft('')
+        }, 'Messaggio pubblicato nel feed.') }}>
+          <label htmlFor="feed-message">Scrivi nel feed come {activePlayer.nickname}</label>
+          <textarea id="feed-message" value={feedDraft} onChange={(event) => setFeedDraft(event.target.value)} maxLength={280} minLength={2} placeholder="Racconta un momento della festa…" required />
+          <button className="primary-button" type="submit" disabled={busy || feedDraft.trim().length < 2}>Pubblica</button>
+        </form>}
+        <p className="feed-share-help">📲 Per avvisare il gruppo, tocca “Condividi su WhatsApp” e scegli il gruppo della festa.</p>
+        <div className="feed-list">{feed.length ? feed.map((event) => {
+          const author = players.find((player) => player.id === event.author_player_id)
+          return <article key={event.id}><span className={`feed-chip ${event.kind === 'jolly' ? 'drama' : 'good'}`}>{event.kind === 'player' ? '💬' : event.kind === 'jolly' ? '🃏' : '★'}</span><div>
+            <small>{new Date(event.created_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}{author ? ` · ${author.nickname}` : ''}{event.visibility === 'hidden' ? ' · Nascosto' : ''}</small>
+            <h2>{event.message}</h2>
+            {event.visibility === 'public' && <div className="feed-actions"><button type="button" onClick={() => void shareFeedEvent(author ? `${author.nickname}: ${event.message}` : event.message)}>Condividi su WhatsApp</button>{isAdmin && event.kind === 'player' && <button type="button" disabled={busy} onClick={() => void run(async () => {
+              const result = await supabase.rpc('hide_feed_message', { p_event_id: event.id })
+              if (result.error) throw result.error
+            }, 'Messaggio nascosto agli invitati.')}>Nascondi</button>}</div>}
+          </div></article>
+        }) : <p className="empty-card">La vergogna non ha ancora lasciato tracce.</p>}</div>
+      </section>}
       {screen === 'var' && <section className="screen-page">
         <span className="eyebrow">VEDI, SEGNALA, SORRIDI</span><h1>Chiama<br />il VAR<span>.</span></h1>
         <p>Una segnalazione per episodio. Il VAR decide e aggiorna i punti.</p>
