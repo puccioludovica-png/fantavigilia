@@ -80,6 +80,11 @@ try {
     await page.click('.outfit-choice input[type=checkbox]')
     await page.click('.outfit-form button[type=submit]')
     await page.waitForSelector('.outfit-pending', { timeout: 30000 })
+  } else if (phase === 'guide') {
+    await page.goto('http://127.0.0.1:5173/guida.html', { waitUntil: 'networkidle0' })
+    await page.waitForSelector('main ol li')
+    const steps = await page.$$eval('main ol li', (items) => items.length)
+    if (steps !== 6) throw new Error('La guida rapida deve avere sei passi')
   } else throw new Error(`Fase ignota: ${phase}`)
 
   for (const width of [320, 390, 430]) {
