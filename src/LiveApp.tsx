@@ -7,15 +7,15 @@ import './live.css'
 type Screen = 'gioca' | 'classifica' | 'feed' | 'notifiche' | 'var' | 'profilo' | 'outfit' | 'admin' | 'ruota' | 'lampo' | 'vota' | 'finale'
 type Division = 'adulti' | 'junior'
 type Player = { id: string; game_id: string; nickname: string; holiday: string; division: Division; photo_path: string | null }
-type Rule = { id: string; game_id: string; category: string; title: string; points: number; once_per_player: boolean; min_interval_seconds: number; applies_to: Division | 'tutti'; active: boolean }
+type Rule = { id: string; game_id: string; category: string; title: string; points: number; once_per_player: boolean; min_interval_seconds: number; applies_to: Division | 'tutti'; active: boolean; jolly_cancellable: boolean }
 type Report = { id: string; reporter_player_id: string; target_player_id: string; rule_id: string; note: string | null; evidence_path: string | null; status: string; created_at: string }
-type Score = { id: string; player_id: string; delta: number; source_type: string; source_id: string; reversal_of: string | null; visibility: 'public' | 'hidden'; created_at: string }
+type Score = { id: string; player_id: string; delta: number; source_type: string; source_id: string; reversal_of: string | null; visibility: 'public' | 'hidden'; jolly_cancellable: boolean; created_at: string }
 type Joker = { id: string; player_id: string; status: string }
 type Feed = { id: string; kind: string; message: string; created_at: string }
 type AppNotification = { id: string; kind: string; message: string; screen: Screen; read_at: string | null; created_at: string }
-type Mission = { id: string; player_id: string; title: string; points: number; status: string }
+type Mission = { id: string; player_id: string; title: string; points: number; status: string; claim_note: string | null }
 type MissionTemplate = { id: string; title: string; points: number; division: Division | 'tutti'; active: boolean }
-type Game = { id: string; title: string; state: 'setup' | 'active' | 'finished'; practice_mode: boolean; official_started_at: string | null; leaderboard_hidden: boolean; wheel_enabled: boolean; voting_state: 'not_started' | 'open' | 'closed' | 'revealed'; secrets_revealed: boolean; presentation_active: boolean }
+type Game = { id: string; title: string; state: 'setup' | 'active' | 'finished'; practice_mode: boolean; official_started_at: string | null; jolly_expires_at: string | null; leaderboard_hidden: boolean; wheel_enabled: boolean; voting_state: 'not_started' | 'open' | 'closed' | 'revealed'; secrets_revealed: boolean; presentation_active: boolean }
 type WheelOutcome = { id: string; title: string; action: string; points: number; weight: number; active: boolean }
 type WheelCredit = { player_id: string; remaining: number }
 type WheelSpin = { id: string; player_id: string; outcome_id: string; title: string; action: string; points: number; status: string; created_at: string }
@@ -144,13 +144,13 @@ export default function LiveApp() {
     const currentGameId = allPlayers.find((p) => ids.includes(p.id))?.game_id
     if (!currentGameId) { setLoading(false); return }
     const [gameResult, rulesResult, reportsResult, scoresResult, jokersResult, feedResult, missionsResult, missionTemplatesResult, adminResult, wheelOutcomesResult, wheelCreditsResult, wheelSpinsResult, flashChallengesResult, flashClaimsResult, flashMembersResult, voteCategoriesResult, myVotesResult, secretRulesResult, secretAwardsResult, outfitClaimsResult, notificationsResult] = await Promise.all([
-      supabase.from('games').select('id,title,state,practice_mode,official_started_at,leaderboard_hidden,wheel_enabled,voting_state,secrets_revealed,presentation_active').eq('id', currentGameId).single(),
-      supabase.from('rules').select('id,game_id,category,title,points,once_per_player,min_interval_seconds,applies_to,active').eq('game_id', currentGameId).order('category').order('title'),
+      supabase.from('games').select('id,title,state,practice_mode,official_started_at,jolly_expires_at,leaderboard_hidden,wheel_enabled,voting_state,secrets_revealed,presentation_active').eq('id', currentGameId).single(),
+      supabase.from('rules').select('id,game_id,category,title,points,once_per_player,min_interval_seconds,applies_to,active,jolly_cancellable').eq('game_id', currentGameId).order('category').order('title'),
       supabase.from('reports').select('id,reporter_player_id,target_player_id,rule_id,note,evidence_path,status,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }),
-      supabase.from('score_entries').select('id,player_id,delta,source_type,source_id,reversal_of,visibility,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }),
+      supabase.from('score_entries').select('id,player_id,delta,source_type,source_id,reversal_of,visibility,jolly_cancellable,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }),
       supabase.from('jokers').select('id,player_id,status').eq('game_id', currentGameId),
       supabase.from('feed_events').select('id,kind,message,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }).limit(80),
-      supabase.from('mission_assignments').select('id,player_id,title,points,status').eq('game_id', currentGameId),
+      supabase.from('mission_assignments').select('id,player_id,title,points,status,claim_note').eq('game_id', currentGameId),
       supabase.from('mission_templates').select('id,title,points,division,active').eq('game_id', currentGameId).order('created_at'),
       supabase.from('admin_memberships').select('role').eq('game_id', currentGameId).maybeSingle(),
       supabase.from('wheel_outcomes').select('id,title,action,points,weight,active').eq('game_id', currentGameId).order('created_at'),
@@ -300,7 +300,13 @@ export default function LiveApp() {
   const activeScore = activePlayer ? rankings.totals.get(activePlayer.id) ?? 0 : 0
   const availableJokers = jokers.filter((j) => j.player_id === activeId && j.status === 'available')
   const reversedIds = new Set(scores.filter((s) => s.reversal_of).map((s) => s.reversal_of))
-  const cancellableMalus = scores.filter((s) => s.player_id === activeId && s.delta < 0 && s.visibility === 'public' && !reversedIds.has(s.id))
+  const jollyExpired = Boolean(game?.jolly_expires_at && new Date(game.jolly_expires_at).getTime() < clockNow)
+  const openMalus = scores.filter((s) => s.delta < 0 && s.visibility === 'public' && !reversedIds.has(s.id))
+  const cancellableMalus = openMalus.filter((s) => s.player_id === activeId && s.jolly_cancellable)
+  const scoreDescription = (entry: Score) => entry.source_type === 'report'
+    ? rules.find((rule) => rule.id === reports.find((report) => report.id === entry.source_id)?.rule_id)?.title ?? 'Segnalazione VAR'
+    : entry.source_type === 'wheel' ? wheelSpins.find((spin) => spin.id === entry.source_id)?.title ?? 'Ruota della Sfortuna'
+      : entry.source_type === 'outfit' ? 'Outfit' : entry.source_type === 'manual' ? 'Correzione VAR' : 'Malus ' + entry.source_type
   const target = players.find((p) => p.id === targetId)
   const selectedRule = rules.find((rule) => rule.id === ruleId)
   const reportRules = rules.filter((rule) => rule.active)
@@ -529,7 +535,11 @@ export default function LiveApp() {
       </section>
       <section className="simple-card">
         <h2>Missioni segrete</h2>
-        <p>Assegna tre missioni casuali a ogni profilo quando gli invitati sono entrati.</p>
+        <p>Assegna tre missioni casuali a ogni profilo quando gli invitati sono entrati. Ogni giocatore vede solo le proprie.</p>
+        {players.some((player) => !missions.some((mission) => mission.player_id === player.id)) && <button className="primary-button admin-bulk-button" type="button" disabled={busy} onClick={() => void run(async () => {
+          const result = await supabase.rpc('assign_missions_to_all', { p_game_id: game.id })
+          if (result.error) throw result.error
+        }, 'Tre missioni assegnate a tutti i profili ancora senza missioni.')}>Assegna a tutti i profili senza missioni</button>}
         {players.filter((player) => !missions.some((mission) => mission.player_id === player.id)).map((player) =>
           <button className="list-action" key={player.id} type="button" disabled={busy} onClick={() => void run(async () => {
             const result = await supabase.rpc('assign_missions', { p_player_id: player.id, p_count: 3 })
@@ -537,18 +547,31 @@ export default function LiveApp() {
           }, `Missioni assegnate a ${player.nickname}.`)}>Assegna a {player.nickname}<ChevronRight size={18} /></button>)}
         {pendingMissions.map((mission) => <article className="admin-report" key={mission.id}>
           <strong>{players.find((player) => player.id === mission.player_id)?.nickname} · {mission.title}</strong>
+          {mission.claim_note && <p>Come è stata completata: {mission.claim_note}</p>}
+          {ownedIds.includes(mission.player_id) && <p>La tua missione deve essere verificata dall’altro amministratore.</p>}
           <div className="admin-actions">
-            <button type="button" disabled={busy} onClick={() => void run(async () => {
+            <button type="button" disabled={busy || ownedIds.includes(mission.player_id)} onClick={() => void run(async () => {
               const result = await supabase.rpc('review_mission', { p_assignment_id: mission.id, p_approve: true })
               if (result.error) throw result.error
             }, 'Missione convalidata.')}>Approva</button>
-            <button type="button" disabled={busy} onClick={() => void run(async () => {
+            <button type="button" disabled={busy || ownedIds.includes(mission.player_id)} onClick={() => void run(async () => {
               const result = await supabase.rpc('review_mission', { p_assignment_id: mission.id, p_approve: false })
               if (result.error) throw result.error
             }, 'Missione rifiutata.')}>Rifiuta</button>
           </div>
         </article>)}
+        {missions.length > 0 && <details className="rule-editor"><summary>Missioni assegnate ({missions.length})</summary>
+          {missions.map((mission) => <article className="admin-report" key={mission.id}>
+            <strong>{players.find((player) => player.id === mission.player_id)?.nickname} · {mission.title}</strong>
+            <p>{mission.status === 'approved' ? 'Convalidata' : mission.status === 'claimed' ? 'In attesa del VAR' : mission.status === 'rejected' ? 'Rifiutata' : 'Da completare'} · +{mission.points} punti</p>
+            {['assigned', 'rejected'].includes(mission.status) && <button type="button" disabled={busy || game.state === 'finished'} onClick={() => void run(async () => {
+              const result = await supabase.rpc('replace_mission', { p_assignment_id: mission.id })
+              if (result.error) throw result.error
+            }, 'Missione sostituita.')}>Sostituisci con un’altra missione</button>}
+          </article>)}
+        </details>}
         <details className="rule-editor"><summary>Catalogo missioni ({missionTemplates.length})</summary>
+          <p>Le modifiche al catalogo valgono per le prossime assegnazioni; le missioni già consegnate mantengono testo e punti.</p>
           {missionTemplates.map((template) => <form className="admin-form mission-template-editor" key={template.id} onSubmit={(event) => {
             event.preventDefault()
             const values = new FormData(event.currentTarget)
@@ -808,6 +831,31 @@ export default function LiveApp() {
         <button className="primary-button" disabled={busy} type="submit">Assegna Jolly</button>
       </form>
       <section className="simple-card">
+        <h2>Regole dei Jolly</h2>
+        <p>Ogni partecipante parte con un Jolly. Puoi assegnarne altri, stabilire una scadenza e bloccare i malus non annullabili.</p>
+        <form className="admin-form" key={game.jolly_expires_at ?? 'no-expiry'} onSubmit={(event) => {
+          event.preventDefault()
+          const value = String(new FormData(event.currentTarget).get('expiry') ?? '')
+          void run(async () => {
+            const result = await supabase.from('games').update({ jolly_expires_at: value ? new Date(value).toISOString() : null }).eq('id', game.id)
+            if (result.error) throw result.error
+          }, value ? 'Scadenza Jolly aggiornata.' : 'Scadenza Jolly rimossa.')
+        }}>
+          <label>Scadenza facoltativa<input name="expiry" type="datetime-local" defaultValue={game.jolly_expires_at ? new Date(new Date(game.jolly_expires_at).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''} /></label>
+          <button type="submit" disabled={busy}>Salva scadenza</button>
+        </form>
+        {openMalus.length > 0 && <details className="rule-editor"><summary>Malus ricevuti ({openMalus.length})</summary>
+          <p>Il blocco di un malus già assegnato vale subito. Le regole qui sotto decidono il valore iniziale per i malus futuri.</p>
+          {openMalus.map((entry) => <article className="admin-report" key={entry.id}>
+            <strong>{players.find((player) => player.id === entry.player_id)?.nickname} · {scoreDescription(entry)} · {entry.delta} pt</strong>
+            <button type="button" disabled={busy} onClick={() => void run(async () => {
+              const result = await supabase.rpc('set_jolly_cancellable', { p_score_entry_id: entry.id, p_cancellable: !entry.jolly_cancellable })
+              if (result.error) throw result.error
+            }, entry.jolly_cancellable ? 'Malus bloccato per il Jolly.' : 'Malus annullabile con Jolly.')}>{entry.jolly_cancellable ? 'Blocca Jolly su questo malus' : 'Consenti Jolly su questo malus'}</button>
+          </article>)}
+        </details>}
+      </section>
+      <section className="simple-card">
         <h2>Regole</h2>
         {rules.map((rule) => <details className="rule-editor" key={rule.id}><summary>{rule.active ? '● ' : '○ '}{rule.title} · {pointsText(rule.points)} pt</summary>
           <form className="admin-form" onSubmit={(event) => {
@@ -822,6 +870,7 @@ export default function LiveApp() {
                 once_per_player: values.has('once'),
                 min_interval_seconds: Number(values.get('interval')) * 60,
                 active: values.has('active'),
+                jolly_cancellable: values.has('jolly'),
               }).eq('id', rule.id)
               if (result.error) throw result.error
             }, 'Regola aggiornata.')
@@ -833,6 +882,7 @@ export default function LiveApp() {
             <label>Minuti tra episodi ripetuti<input name="interval" type="number" min="0" max="1440" defaultValue={Math.round(rule.min_interval_seconds / 60)} /></label>
             <label className="check-row"><input name="once" type="checkbox" defaultChecked={rule.once_per_player} />Una sola volta per persona</label>
             <label className="check-row"><input name="active" type="checkbox" defaultChecked={rule.active} />Regola attiva</label>
+            <label className="check-row"><input name="jolly" type="checkbox" defaultChecked={rule.jolly_cancellable} />Se è un malus, annullabile con Jolly</label>
             <div className="admin-actions"><button type="submit" disabled={busy}>Salva</button><button type="button" disabled={busy} onClick={() => {
               if (window.confirm(`Eliminare la regola “${rule.title}”?`)) void run(async () => {
                 const result = await supabase.from('rules').delete().eq('id', rule.id)
@@ -843,7 +893,7 @@ export default function LiveApp() {
         </details>)}
       </section>
       <form className="simple-card admin-form" onSubmit={(event) => { event.preventDefault(); const values = new FormData(event.currentTarget); void run(async () => {
-        const result = await supabase.from('rules').insert({ game_id: game.id, category: String(values.get('category')), title: newRuleTitle, points: Number(newRulePoints), applies_to: String(values.get('applies_to')), once_per_player: values.has('once') })
+        const result = await supabase.from('rules').insert({ game_id: game.id, category: String(values.get('category')), title: newRuleTitle, points: Number(newRulePoints), applies_to: String(values.get('applies_to')), once_per_player: values.has('once'), jolly_cancellable: values.has('jolly') })
         if (result.error) throw result.error
         setNewRuleTitle('')
       }, 'Regola aggiunta.') }}>
@@ -854,6 +904,7 @@ export default function LiveApp() {
         <label>Categoria<select name="category" defaultValue="outfit">{['outfit', 'parole', 'comportamenti', 'speciale', 'junior'].map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
         <label>Valida per<select name="applies_to" defaultValue="adulti"><option value="adulti">Adulti</option><option value="junior">Junior</option><option value="tutti">Tutti</option></select></label>
         <label className="check-row"><input name="once" type="checkbox" defaultChecked />Una sola volta per persona</label>
+        <label className="check-row"><input name="jolly" type="checkbox" defaultChecked />Se è un malus, annullabile con Jolly</label>
         <button className="primary-button" disabled={busy} type="submit">Aggiungi regola</button>
       </form>
       {adminRole === 'owner' && !game.official_started_at && (game.state === 'setup' || game.practice_mode) && <section className="simple-card danger-card">
@@ -914,10 +965,17 @@ export default function LiveApp() {
         <a className="guide-link" href="./guida.html" target="_blank" rel="noreferrer">📖 Come si gioca: guida rapida</a>
         {!activePlayer.photo_path && <div className="photo-reminder"><strong>Manca la tua foto</strong><input type="file" accept="image/*" aria-label="Carica la foto profilo" onChange={(e) => { const file = e.target.files?.[0]; if (file) void run(() => uploadProfilePhoto(game.id, activePlayer.id, file), 'Foto caricata!') }} /></div>}
         <div className="section-title"><div><span className="eyebrow">IL TUO PIANO SEGRETO</span><h2>Missioni</h2></div><span className="round-count">{missions.filter((m) => m.player_id === activeId && m.status === 'approved').length} / {missions.filter((m) => m.player_id === activeId).length}</span></div>
-        <div className="mission-list">{missions.filter((m) => m.player_id === activeId).length ? missions.filter((m) => m.player_id === activeId).map((mission, index) => <article className="mission" key={mission.id}><span className="mission-index">0{index + 1}</span><div><h3>{mission.title}</h3><span><LockKeyhole size={12} /> {mission.status === 'approved' ? 'Convalidata' : mission.status === 'claimed' ? 'In attesa del VAR' : mission.status === 'rejected' ? 'Rifiutata, puoi riprovare' : 'Solo tu puoi vederla'}</span>{game.state === 'active' && ['assigned', 'rejected'].includes(mission.status) && <button className="mission-claim" type="button" disabled={busy} onClick={() => void run(async () => { const result = await supabase.rpc('claim_mission', { p_assignment_id: mission.id }); if (result.error) throw result.error }, 'Missione inviata al VAR.')}>Ho completato la missione</button>}</div><strong>+{mission.points}</strong></article>) : <p className="empty-card">Le missioni segrete arriveranno prima della partita.</p>}</div>
-        <div className="action-grid"><article className="action-card jolly"><Ticket size={26} /><span className="eyebrow">SALVACONDOTTO</span><h3>Il tuo Jolly</h3><p>{availableJokers.length ? `${availableJokers.length} disponibile${availableJokers.length > 1 ? 'i' : ''}. Annulla un malus.` : 'Già utilizzato.'}</p><span>{availableJokers.length ? 'PRONTO' : 'CONSUMATO'}</span></article><button className="action-card call-var" type="button" onClick={() => setScreen('var')}><Flag size={26} /><span className="eyebrow">HAI VISTO QUALCOSA?</span><h3>Chiama il VAR</h3><p>Infama un invitato con stile.</p><span>SEGNALA <ChevronRight size={15} /></span></button></div>
+        <div className="mission-list">{missions.filter((m) => m.player_id === activeId).length ? missions.filter((m) => m.player_id === activeId).map((mission, index) => <article className="mission" key={mission.id}><span className="mission-index">0{index + 1}</span><div><h3>{mission.title}</h3><span><LockKeyhole size={12} /> {mission.status === 'approved' ? 'Convalidata' : mission.status === 'claimed' ? 'In attesa del VAR' : mission.status === 'rejected' ? 'Rifiutata, puoi riprovare' : 'Solo tu puoi vederla'}</span>{game.state === 'active' && ['assigned', 'rejected'].includes(mission.status) && <form className="mission-claim-form" onSubmit={(event) => {
+              event.preventDefault()
+              const note = String(new FormData(event.currentTarget).get('note') ?? '')
+              void run(async () => {
+                const result = await supabase.rpc('claim_mission', { p_assignment_id: mission.id, p_note: note })
+                if (result.error) throw result.error
+              }, 'Missione inviata al VAR.')
+            }}><label>Come ci sei riuscito? <small>Facoltativo, lo legge il VAR.</small><textarea name="note" maxLength={1000} rows={2} placeholder="Racconta in breve l’episodio" /></label><button className="mission-claim" type="submit" disabled={busy}>Ho completato la missione</button></form>}</div><strong>+{mission.points}</strong></article>) : <p className="empty-card">Le missioni segrete arriveranno prima della partita.</p>}</div>
+        <div className="action-grid"><article className="action-card jolly"><Ticket size={26} /><span className="eyebrow">SALVACONDOTTO</span><h3>Il tuo Jolly</h3><p>{jollyExpired ? 'Scaduto.' : availableJokers.length ? `${availableJokers.length} disponibile${availableJokers.length > 1 ? 'i' : ''}. Annulla un malus.` : 'Già utilizzato.'}{game.jolly_expires_at && !jollyExpired ? ` Scade il ${new Date(game.jolly_expires_at).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}.` : ''}</p><span>{jollyExpired ? 'SCADUTO' : availableJokers.length ? 'PRONTO' : 'CONSUMATO'}</span></article><button className="action-card call-var" type="button" onClick={() => setScreen('var')}><Flag size={26} /><span className="eyebrow">HAI VISTO QUALCOSA?</span><h3>Chiama il VAR</h3><p>Infama un invitato con stile.</p><span>SEGNALA <ChevronRight size={15} /></span></button></div>
         <button className="wheel-launch" type="button" onClick={() => { setWheelResult(null); setScreen('ruota') }}><span>🎰</span><div><strong>Ruota della Sfortuna</strong><small>{!game.wheel_enabled ? 'Anteprima · Il VAR la attiverà a sorpresa' : wheelRemaining ? `${wheelRemaining} giro/i disponibili` : 'Attiva · In attesa di un giro dal VAR'}</small></div><ChevronRight size={20} /></button>
-        {availableJokers.length > 0 && cancellableMalus.length > 0 && <section className="simple-card"><h2>Usa un Jolly</h2><p>Scegli il malus da annullare. L’azione è definitiva.</p>{cancellableMalus.map((entry) => <button className="list-action" type="button" key={entry.id} disabled={busy || game.state !== 'active'} onClick={() => { if (window.confirm(`Annullare il malus di ${entry.delta} punti?`)) void run(async () => { const result = await supabase.rpc('use_jolly', { p_score_entry_id: entry.id }); if (result.error) throw result.error }, 'Jolly giocato!') }}>−{Math.abs(entry.delta)} punti · {new Date(entry.created_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}<Ticket size={18} /></button>)}</section>}
+        {availableJokers.length > 0 && cancellableMalus.length > 0 && <section className="simple-card"><h2>Usa un Jolly</h2><p>Scegli il malus da annullare. L’azione è definitiva.{jollyExpired ? ' Il Jolly è scaduto.' : ''}</p>{cancellableMalus.map((entry) => <button className="list-action" type="button" key={entry.id} disabled={busy || game.state !== 'active' || jollyExpired} onClick={() => { if (window.confirm(`Annullare “${scoreDescription(entry)}” (${entry.delta} punti)?`)) void run(async () => { const result = await supabase.rpc('use_jolly', { p_score_entry_id: entry.id }); if (result.error) throw result.error }, 'Jolly giocato!') }}><span><strong>{scoreDescription(entry)}</strong><small>{entry.delta} punti · {new Date(entry.created_at).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</small></span><Ticket size={18} /></button>)}</section>}
         <button className="text-button" type="button" onClick={() => setFormMode('junior')}>+ Aggiungi un profilo junior con il suo codice</button>
       </>}
       {screen === 'profilo' && activePlayer && <section className="screen-page profile-page" key={activePlayer.id}>
