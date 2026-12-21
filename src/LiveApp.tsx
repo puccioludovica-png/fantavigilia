@@ -31,6 +31,13 @@ type FormMode = 'main' | 'junior'
 
 const messageFrom = (error: unknown) => error instanceof Error ? error.message : String(error)
 const pointsText = (points: number) => `${points > 0 ? '+' : ''}${points}`
+const reportCategories = [
+  { id: 'outfit', label: '👗 Outfit' },
+  { id: 'parole', label: '💬 Parole e frasi' },
+  { id: 'comportamenti', label: '🎭 Comportamenti' },
+  { id: 'speciale', label: '✨ Speciali' },
+  { id: 'junior', label: '🧒 Junior' },
+] as const
 const codeFromLink = new URLSearchParams(window.location.hash.slice(1)).get('code')?.toUpperCase() ?? ''
 const initialClock = Date.now()
 
@@ -276,7 +283,8 @@ export default function LiveApp() {
   const reversedIds = new Set(scores.filter((s) => s.reversal_of).map((s) => s.reversal_of))
   const cancellableMalus = scores.filter((s) => s.player_id === activeId && s.delta < 0 && s.visibility === 'public' && !reversedIds.has(s.id))
   const target = players.find((p) => p.id === targetId)
-  const reportableRules = rules.filter((r) => r.active && target && (r.applies_to === 'tutti' || r.applies_to === target.division))
+  const selectedRule = rules.find((rule) => rule.id === ruleId)
+  const reportRules = rules.filter((rule) => rule.active)
   const activeOutcomes = wheelOutcomes.filter((outcome) => outcome.active)
   const totalWheelWeight = activeOutcomes.reduce((sum, outcome) => sum + outcome.weight, 0)
   const wheelSegments = activeOutcomes.map((outcome, index) => {
@@ -1038,9 +1046,19 @@ export default function LiveApp() {
           }, 'Segnalazione inviata al VAR.')
         }}>
           <label htmlFor="target">Chi hai beccato?</label>
-          <select id="target" value={targetId} onChange={(e) => { setTargetId(e.target.value); setRuleId('') }} required><option value="">Seleziona un invitato</option>{players.filter((p) => p.id !== activeId).map((p) => <option value={p.id} key={p.id}>{p.nickname} · {p.division}</option>)}</select>
-          <label htmlFor="rule">Che cosa è successo?</label>
-          <select id="rule" value={ruleId} onChange={(e) => setRuleId(e.target.value)} required><option value="">Seleziona bonus o malus</option>{reportableRules.map((r) => <option value={r.id} key={r.id}>{r.title} · {pointsText(r.points)}</option>)}</select>
+          <select id="target" value={targetId} onChange={(event) => {
+            const nextId = event.target.value
+            const nextTarget = players.find((player) => player.id === nextId)
+            setTargetId(nextId)
+            if (selectedRule && nextTarget && !['tutti', nextTarget.division].includes(selectedRule.applies_to)) setRuleId('')
+          }} required><option value="">Seleziona un invitato</option>{players.filter((player) => player.id !== activeId).map((player) => <option value={player.id} key={player.id}>{player.nickname} · {player.division}</option>)}</select>
+          <label htmlFor="rule">Bonus o malus da segnalare</label>
+          <p className="report-rule-help">Apri il menu per vedere tutte le regole e i relativi punti. Le voci non valide per l’invitato scelto restano visibili ma non selezionabili.</p>
+          <select id="rule" value={ruleId} onChange={(event) => setRuleId(event.target.value)} required><option value="">Scegli dall’elenco completo</option>{reportCategories.map((category) => {
+            const categoryRules = reportRules.filter((rule) => rule.category === category.id)
+            return categoryRules.length ? <optgroup label={category.label} key={category.id}>{categoryRules.map((rule) => <option value={rule.id} key={rule.id} disabled={Boolean(target && !['tutti', target.division].includes(rule.applies_to))}>{pointsText(rule.points)} pt · {rule.title}</option>)}</optgroup> : null
+          })}</select>
+          {selectedRule && <div className="report-score-preview" aria-live="polite"><strong>{selectedRule.points > 0 ? 'Bonus' : 'Malus'}: {pointsText(selectedRule.points)} punti {target ? `a ${target.nickname}` : 'al partecipante segnalato'}</strong><span>Se il VAR conferma, tu ricevi +3 punti. Nessun punto cambia prima della convalida.</span></div>}
           <label htmlFor="note">Raccontaci di più <small>facoltativo</small></label><textarea id="note" value={reportNote} onChange={(e) => setReportNote(e.target.value)} maxLength={1000} rows={3} placeholder="Dove e quando è successo?" />
           <label htmlFor="report-photo">Foto dell’episodio <small>facoltativa, visibile a te e al VAR</small></label><input id="report-photo" type="file" accept="image/*" onChange={(event) => setReportPhotoFile(event.target.files?.[0] ?? null)} />
           <button className="primary-button" disabled={busy || game.state !== 'active' || activePlayer?.division === 'junior'} type="submit"><Flag size={18} /> {game.state !== 'active' ? 'Disponibile a partita attiva' : activePlayer?.division === 'junior' ? 'Passa al profilo adulto' : 'Invia al VAR'}</button>

@@ -46,6 +46,18 @@ try {
     await page.waitForSelector('.bottom-nav', { timeout: 30000 })
     await page.click('.bottom-nav button:nth-child(4)')
     await page.waitForSelector('.var-form input[type=file]')
+    const optionCount = await page.$$eval('#rule option', (options) => options.filter((option) => option.value).length)
+    if (optionCount < 15) throw new Error(`Elenco VAR incompleto: ${optionCount} regole`)
+    const targetValue = await page.$eval('#target', (select) => [...select.options].find((option) => option.value)?.value)
+    if (targetValue) {
+      await page.select('#target', targetValue)
+      const ruleValue = await page.$eval('#rule', (select) => [...select.options].find((option) => option.textContent?.includes('Cappello brutto') && !option.disabled)?.value)
+      if (!ruleValue) throw new Error('Bonus outfit non selezionabile per un adulto')
+      await page.select('#rule', ruleValue)
+      await page.waitForSelector('.report-score-preview')
+      const preview = await page.$eval('.report-score-preview', (element) => element.textContent)
+      if (!preview?.includes('+5') || !preview.includes('+3')) throw new Error('Anteprima punti VAR errata')
+    }
   } else if (phase === 'profile') {
     await page.waitForSelector('.bottom-nav', { timeout: 30000 })
     await page.click('.bottom-nav button:nth-child(5)')

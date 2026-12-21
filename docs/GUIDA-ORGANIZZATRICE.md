@@ -16,6 +16,7 @@
 - Gli outfit dichiarati arrivano in una coda separata. Controlla la foto, togli la spunta agli elementi non confermati e premi **Conferma**: il punteggio iniziale si calcola da solo. Il tuo outfit deve essere approvato dal co-amministratore, e viceversa. Chi era già entrato prima dell’aggiunta della checklist la trova nella dashboard e in **Profilo**.
 - Una nuova regola della categoria **outfit**, attiva e valida una sola volta, compare automaticamente nella checklist. Le regole junior restano nella classifica separata.
 - Chi segnala può allegare una foto facoltativa. Il VAR la apre dalla segnalazione e può rivederla nelle segnalazioni già esaminate. La prova è privata: la vedono soltanto chi l'ha caricata e gli amministratori.
+- In **VAR → Chiama il VAR**, l’invitato sceglie la persona e apre la tendina dei bonus e malus, raggruppati per categoria. L’anteprima mostra i punti della regola e i +3 previsti per una segnalazione confermata. I punteggi non cambiano prima dell’approvazione.
 - Puoi assegnare punti manuali con un motivo, mandare annunci, regalare Jolly e giri della Ruota, attivare la Ruota e lanciare Bonus Lampo.
 - La Ruota è sempre visibile come anteprima. I giocatori possono girarla soltanto dopo **Avvia partita**, **Attiva Ruota** e l’assegnazione di almeno un giro nel pannello VAR.
 - Nel pannello puoi correggere nomi e festività e consultare lo storico dei punti. Le modifiche manuali dei punti compaiono anche nel feed con la motivazione.
