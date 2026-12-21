@@ -1,12 +1,13 @@
 import puppeteer from 'puppeteer-core'
 
 const code = 'FVABCDEFGHJKLM'
+const address = process.argv[2] ?? 'http://127.0.0.1:5173/'
 const browser = await puppeteer.launch({ executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', headless: true, args: ['--no-sandbox'] })
 try {
   const page = await browser.newPage()
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
-  await page.goto(`http://127.0.0.1:5173/#code=${code}&division=adulti`, { waitUntil: 'networkidle0' })
+  await page.goto(new URL(`#code=${code}&division=adulti`, address).href, { waitUntil: 'networkidle0' })
   await page.waitForSelector('#invite-code')
   const initial = await page.evaluate(() => ({
     code: document.querySelector('#invite-code')?.value,
@@ -30,7 +31,7 @@ try {
     title: document.querySelector('.join-form h2')?.textContent,
   }))
   if (registration.code !== code || registration.title !== 'Crea il tuo profilo') throw new Error('Il codice non resta compilato nella registrazione.')
-  await page.goto(`http://127.0.0.1:5173/#code=${code}&division=junior`, { waitUntil: 'networkidle0' })
+  await page.goto(new URL(`#code=${code}&division=junior`, address).href, { waitUntil: 'networkidle0' })
   await page.waitForSelector('#invite-code')
   const junior = await page.evaluate(() => ({
     code: document.querySelector('#invite-code')?.value,
