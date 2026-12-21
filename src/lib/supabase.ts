@@ -8,6 +8,8 @@ export const supabase = createClient(url || 'https://placeholder.supabase.co', k
 
 export async function uploadProfilePhoto(gameId: string, playerId: string, file: File) {
   if (!isConfigured) throw new Error('Supabase non configurato')
+  const previous = await supabase.from('players').select('photo_path').eq('id', playerId).single()
+  if (previous.error) throw previous.error
   const image = new Image()
   const objectUrl = URL.createObjectURL(file)
   try {
@@ -32,7 +34,13 @@ export async function uploadProfilePhoto(gameId: string, playerId: string, file:
     })
     if (upload.error) throw upload.error
     const update = await supabase.from('players').update({ photo_path: path }).eq('id', playerId)
-    if (update.error) throw update.error
+    if (update.error) {
+      await supabase.storage.from('profile-photos').remove([path])
+      throw update.error
+    }
+    if (previous.data.photo_path) {
+      await supabase.storage.from('profile-photos').remove([previous.data.photo_path])
+    }
   } finally {
     URL.revokeObjectURL(objectUrl)
   }

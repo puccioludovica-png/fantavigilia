@@ -5,6 +5,7 @@
 1. Apri **solo tu** il file privato `local-secrets/inviti-official.pdf` dal computer di casa. Contiene 18 schede QR personali. La prima è per te, la seconda per il co-amministratore. Gli altri 12 codici adulti vanno agli invitati adulti; i 4 junior ai rispettivi adulti.
 2. Manda a ciascuno la propria scheda in un messaggio privato, oppure stampala e consegnala all’arrivo. Non inviare tutte le schede nel gruppo della festa: ogni codice è personale e si usa una sola volta.
 3. Ogni adulto apre il link, sceglie nome, festa e foto. Per i bambini, l’adulto entra prima con il proprio codice e poi usa “Aggiungi un profilo junior”. I bambini non hanno bisogno di telefono.
+   Dopo l’ingresso, la scheda **Profilo** nella barra in basso permette di cambiare nome, festività e foto. Chi gestisce un junior può selezionare il profilo del bambino e modificarlo allo stesso modo.
 4. Tu e il co-amministratore vedrete automaticamente la scheda **Pannello VAR** dopo l’ingresso con i primi due codici. Assegna tre missioni a ogni profilo quando gli invitati sono entrati.
 5. Se vuoi provare il gioco, fallo prima di avviare la partita ufficiale. Nel pannello c’è “Azzera dati di prova”: cancella punti, Jolly usati, missioni assegnate, segnalazioni, feed, Ruota e voti, ma mantiene profili, foto e codici già usati. La funzione è disponibile solo mentre la partita è in preparazione e solo per l’organizzatrice.
 
@@ -14,6 +15,7 @@
 - Le segnalazioni, le missioni completate, le sfide della Ruota e i Bonus Lampo arrivano in coda al VAR. Il co-amministratore può approvarle mentre tu giochi. I punti non cambiano finché un evento da verificare non viene approvato.
 - Chi segnala può allegare una foto facoltativa. Il VAR la apre dalla segnalazione e può rivederla nelle segnalazioni già esaminate. La prova è privata: la vedono soltanto chi l'ha caricata e gli amministratori.
 - Puoi assegnare punti manuali con un motivo, mandare annunci, regalare Jolly e giri della Ruota, attivare la Ruota e lanciare Bonus Lampo.
+- La Ruota è sempre visibile come anteprima. I giocatori possono girarla soltanto dopo **Avvia partita**, **Attiva Ruota** e l’assegnazione di almeno un giro nel pannello VAR.
 - Nel pannello puoi correggere nomi e festività e consultare lo storico dei punti. Le modifiche manuali dei punti compaiono anche nel feed con la motivazione.
 - Se qualcuno segnala due volte lo stesso episodio, rifiuta il duplicato. Le regole una tantum e gli intervalli minimi sono controllati dal server.
 - Verso la fine, puoi oscurare la classifica per creare suspense.

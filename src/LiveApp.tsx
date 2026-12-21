@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Bell, ChevronRight, Crown, Flag, House, LockKeyhole, Radio, Sparkles, Ticket, Trophy } from 'lucide-react'
+import { Bell, ChevronRight, Crown, Flag, House, LockKeyhole, Radio, Sparkles, Ticket, Trophy, UserRound } from 'lucide-react'
 import { isConfigured, supabase, uploadProfilePhoto, uploadReportEvidence } from './lib/supabase'
 import './game.css'
 import './live.css'
 
-type Screen = 'gioca' | 'classifica' | 'feed' | 'var' | 'admin' | 'ruota' | 'lampo' | 'vota' | 'finale'
+type Screen = 'gioca' | 'classifica' | 'feed' | 'var' | 'profilo' | 'admin' | 'ruota' | 'lampo' | 'vota' | 'finale'
 type Division = 'adulti' | 'junior'
 type Player = { id: string; game_id: string; nickname: string; holiday: string; division: Division; photo_path: string | null }
 type Rule = { id: string; game_id: string; category: string; title: string; points: number; once_per_player: boolean; min_interval_seconds: number; applies_to: Division | 'tutti'; active: boolean }
@@ -793,6 +793,7 @@ export default function LiveApp() {
     { id: 'classifica', label: 'Classifica', icon: Trophy },
     { id: 'feed', label: 'Feed', icon: Radio },
     { id: 'var', label: 'VAR', icon: Flag },
+    { id: 'profilo', label: 'Profilo', icon: UserRound },
   ] as const
   const board = rankings[division]
   return <div className={`game-shell ${(screen === 'finale' || screen === 'classifica') && tvMode ? 'game-shell--tv' : ''}`}>
@@ -807,18 +808,44 @@ export default function LiveApp() {
         {game.presentation_active && <button className="final-alert" type="button" onClick={() => { setFinalStage(0); setScreen('finale') }}><span>👑</span><div><strong>Premiazione finale</strong><small>Il vincitore sta per essere proclamato</small></div><ChevronRight size={20} /></button>}
         {ownedIds.length > 1 && <div className="profile-switch"><label htmlFor="profile-select">Profilo attivo</label><select id="profile-select" value={activeId} onChange={(e) => setActiveId(e.target.value)}>{players.filter((p) => ownedIds.includes(p.id)).map((p) => <option value={p.id} key={p.id}>{p.nickname} · {p.division}</option>)}</select></div>}
         <section className="score-card"><div className="identity"><Avatar player={activePlayer} photo={photos[activePlayer.id]} /><div><span className="eyebrow">IL TUO PERSONAGGIO</span><h2>{activePlayer.nickname}</h2><p>{activePlayer.holiday} · {activePlayer.division === 'junior' ? 'Junior' : 'Adulti'}</p></div><span className="identity-rank">{activeRank}°</span></div><div className="score-top"><div><span className="eyebrow">PUNTEGGIO</span><strong>{activeScore} <small>pt</small></strong></div><span className="score-shift">{game.leaderboard_hidden ? 'Classifica oscurata' : `${rankings[activePlayer.division].length} giocatori`}</span></div></section>
+        <button className="profile-link" type="button" onClick={() => setScreen('profilo')}><UserRound size={18} /> Modifica foto e dati del profilo <ChevronRight size={17} /></button>
         {!activePlayer.photo_path && <div className="photo-reminder"><strong>Manca la tua foto</strong><input type="file" accept="image/*" aria-label="Carica la foto profilo" onChange={(e) => { const file = e.target.files?.[0]; if (file) void run(() => uploadProfilePhoto(game.id, activePlayer.id, file), 'Foto caricata!') }} /></div>}
         <div className="section-title"><div><span className="eyebrow">IL TUO PIANO SEGRETO</span><h2>Missioni</h2></div><span className="round-count">{missions.filter((m) => m.player_id === activeId && m.status === 'approved').length} / {missions.filter((m) => m.player_id === activeId).length}</span></div>
         <div className="mission-list">{missions.filter((m) => m.player_id === activeId).length ? missions.filter((m) => m.player_id === activeId).map((mission, index) => <article className="mission" key={mission.id}><span className="mission-index">0{index + 1}</span><div><h3>{mission.title}</h3><span><LockKeyhole size={12} /> {mission.status === 'approved' ? 'Convalidata' : mission.status === 'claimed' ? 'In attesa del VAR' : mission.status === 'rejected' ? 'Rifiutata, puoi riprovare' : 'Solo tu puoi vederla'}</span>{game.state === 'active' && ['assigned', 'rejected'].includes(mission.status) && <button className="mission-claim" type="button" disabled={busy} onClick={() => void run(async () => { const result = await supabase.rpc('claim_mission', { p_assignment_id: mission.id }); if (result.error) throw result.error }, 'Missione inviata al VAR.')}>Ho completato la missione</button>}</div><strong>+{mission.points}</strong></article>) : <p className="empty-card">Le missioni segrete arriveranno prima della partita.</p>}</div>
         <div className="action-grid"><article className="action-card jolly"><Ticket size={26} /><span className="eyebrow">SALVACONDOTTO</span><h3>Il tuo Jolly</h3><p>{availableJokers.length ? `${availableJokers.length} disponibile${availableJokers.length > 1 ? 'i' : ''}. Annulla un malus.` : 'Già utilizzato.'}</p><span>{availableJokers.length ? 'PRONTO' : 'CONSUMATO'}</span></article><button className="action-card call-var" type="button" onClick={() => setScreen('var')}><Flag size={26} /><span className="eyebrow">HAI VISTO QUALCOSA?</span><h3>Chiama il VAR</h3><p>Infama un invitato con stile.</p><span>SEGNALA <ChevronRight size={15} /></span></button></div>
-        {game.wheel_enabled && <button className="wheel-launch" type="button" onClick={() => { setWheelResult(null); setScreen('ruota') }}><span>🎰</span><div><strong>Ruota della Sfortuna</strong><small>{wheelRemaining ? `${wheelRemaining} giro/i disponibili` : 'Guarda i risultati della serata'}</small></div><ChevronRight size={20} /></button>}
+        <button className="wheel-launch" type="button" onClick={() => { setWheelResult(null); setScreen('ruota') }}><span>🎰</span><div><strong>Ruota della Sfortuna</strong><small>{!game.wheel_enabled ? 'Anteprima · Il VAR la attiverà a sorpresa' : wheelRemaining ? `${wheelRemaining} giro/i disponibili` : 'Attiva · In attesa di un giro dal VAR'}</small></div><ChevronRight size={20} /></button>
         {availableJokers.length > 0 && cancellableMalus.length > 0 && <section className="simple-card"><h2>Usa un Jolly</h2><p>Scegli il malus da annullare. L’azione è definitiva.</p>{cancellableMalus.map((entry) => <button className="list-action" type="button" key={entry.id} disabled={busy || game.state !== 'active'} onClick={() => { if (window.confirm(`Annullare il malus di ${entry.delta} punti?`)) void run(async () => { const result = await supabase.rpc('use_jolly', { p_score_entry_id: entry.id }); if (result.error) throw result.error }, 'Jolly giocato!') }}>−{Math.abs(entry.delta)} punti · {new Date(entry.created_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}<Ticket size={18} /></button>)}</section>}
         <button className="text-button" type="button" onClick={() => setFormMode('junior')}>+ Aggiungi un profilo junior con il suo codice</button>
       </>}
+      {screen === 'profilo' && activePlayer && <section className="screen-page profile-page" key={activePlayer.id}>
+        <span className="eyebrow">IL TUO PERSONAGGIO</span><h1>Il tuo<br />profilo<span>.</span></h1>
+        <p>Puoi cambiare nome, festività e foto quando vuoi. I punti e le missioni restano sullo stesso profilo.</p>
+        {ownedIds.length > 1 && <div className="profile-switch"><label htmlFor="edit-profile-select">Modifica</label><select id="edit-profile-select" value={activeId} onChange={(event) => setActiveId(event.target.value)}>{players.filter((player) => ownedIds.includes(player.id)).map((player) => <option value={player.id} key={player.id}>{player.nickname} · {player.division}</option>)}</select></div>}
+        <div className="profile-preview"><Avatar player={activePlayer} photo={photos[activePlayer.id]} /><div><strong>{activePlayer.nickname}</strong><span>{activePlayer.holiday} · {activePlayer.division === 'junior' ? 'Classifica junior' : 'Classifica adulti'}</span></div></div>
+        <form className="profile-form" key={`${activePlayer.id}:${activePlayer.nickname}:${activePlayer.holiday}:${activePlayer.photo_path ?? ''}`} onSubmit={(event) => {
+          event.preventDefault()
+          const values = new FormData(event.currentTarget)
+          const nextName = String(values.get('nickname') ?? '').trim()
+          const nextHoliday = String(values.get('holiday') ?? '').trim()
+          const chosenFile = values.get('photo')
+          if (['natale', 'christmas', 'xmas'].includes(nextHoliday.toLocaleLowerCase('it-IT'))) { setError('Scegli una festività diversa dal Natale.'); return }
+          void run(async () => {
+            const result = await supabase.from('players').update({ nickname: nextName, holiday: nextHoliday }).eq('id', activePlayer.id)
+            if (result.error) throw result.error
+            if (chosenFile instanceof File && chosenFile.size > 0) await uploadProfilePhoto(game.id, activePlayer.id, chosenFile)
+          }, 'Profilo aggiornato!')
+        }}>
+          <label htmlFor="profile-name">Nome o nickname</label><input id="profile-name" name="nickname" defaultValue={activePlayer.nickname} minLength={1} maxLength={32} required />
+          <label htmlFor="profile-holiday">Festività rappresentata</label><input id="profile-holiday" name="holiday" defaultValue={activePlayer.holiday} minLength={2} maxLength={50} required />
+          <label htmlFor="profile-photo">Nuova foto <small>facoltativa</small></label><input id="profile-photo" name="photo" type="file" accept="image/*" />
+          <p>La foto attuale resta visibile finché non ne scegli un’altra.</p>
+          <button className="primary-button" type="submit" disabled={busy}>Salva le modifiche</button>
+        </form>
+      </section>}
       {screen === 'ruota' && <section className="screen-page wheel-page">
         <button className="text-button" type="button" onClick={() => setScreen('gioca')}>← Torna alla partita</button>
         <span className="eyebrow">IL CASO NON PERDONA</span><h1>Ruota della<br />Sfortuna<span>.</span></h1>
-        <p>Il risultato è estratto dal server. Gira solo quando hai un tentativo disponibile.</p>
+        <p>{game.state === 'setup' ? 'Questa è un’anteprima. La Ruota si può girare solo durante la partita, quando il VAR la attiva e assegna un giro.' : !game.wheel_enabled ? 'La Ruota è temporaneamente chiusa. Il VAR la attiverà a sorpresa.' : wheelRemaining < 1 ? 'La Ruota è attiva. Attendi che il VAR ti assegni un giro.' : 'Il risultato è estratto dal server. Buona fortuna!'}</p>
         <div className="wheel-stage">
           <div className="wheel-pointer" aria-hidden="true">▼</div>
           <div className="wheel-disk" style={{ background: wheelSegments.length ? wheelGradient : '#d8c8e7', transform: `rotate(${wheelRotation}deg)` }} aria-hidden="true">

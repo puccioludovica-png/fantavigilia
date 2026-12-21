@@ -46,6 +46,21 @@ try {
     await page.waitForSelector('.bottom-nav', { timeout: 30000 })
     await page.click('.bottom-nav button:nth-child(4)')
     await page.waitForSelector('.var-form input[type=file]')
+  } else if (phase === 'profile') {
+    await page.waitForSelector('.bottom-nav', { timeout: 30000 })
+    await page.click('.bottom-nav button:nth-child(5)')
+    await page.waitForSelector('.profile-form')
+    await page.$eval('#profile-name', (input) => { input.value = 'TestProfileUpdated'; input.dispatchEvent(new Event('input', { bubbles: true })) })
+    await page.$eval('#profile-holiday', (input) => { input.value = 'Pasqua'; input.dispatchEvent(new Event('input', { bubbles: true })) })
+    await (await page.$('#profile-photo')).uploadFile('src/assets/hero.png')
+    await page.click('.profile-form button[type=submit]')
+    await page.waitForFunction(() => document.querySelector('.profile-preview strong')?.textContent === 'TestProfileUpdated', { timeout: 30000 })
+  } else if (phase === 'wheel') {
+    await page.waitForSelector('.wheel-launch', { timeout: 30000 })
+    await page.click('.wheel-launch')
+    await page.waitForSelector('.wheel-page')
+    const disabled = await page.$eval('.wheel-controls button', (button) => button.disabled)
+    if (!disabled) throw new Error('La Ruota di anteprima non deve poter assegnare punti')
   } else throw new Error(`Fase ignota: ${phase}`)
 
   for (const width of [320, 390, 430]) {
