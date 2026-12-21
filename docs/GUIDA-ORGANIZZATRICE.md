@@ -6,10 +6,10 @@
 2. Manda a ciascuno la propria scheda in un messaggio privato, oppure stampala e consegnala all’arrivo. Non inviare tutte le schede nel gruppo della festa: ogni codice è personale e si usa una sola volta.
 3. Ogni adulto apre il link, sceglie nome, festa e foto, poi spunta gli elementi del proprio outfit. Il totale iniziale mostrato è provvisorio finché il VAR non lo verifica. Per i bambini, l’adulto entra prima con il proprio codice e poi usa “Aggiungi un profilo junior”. I bambini non hanno bisogno di telefono.
    Dopo l’ingresso, la scheda **Profilo** nella barra in basso permette di cambiare nome, festività e foto. Chi gestisce un junior può selezionare il profilo del bambino e modificarlo allo stesso modo.
-4. Tu e il co-amministratore vedrete automaticamente la scheda **Pannello VAR** dopo l’ingresso con i primi due codici. In **Missioni segrete**, usa **Assegna a tutti i profili senza missioni** quando gli invitati sono entrati. Ogni profilo riceve tre missioni casuali adatte alla propria classifica; i ritardatari possono essere assegnati singolarmente.
-5. Prima di assegnare punti o approvare outfit veri, premi **Avvia prova** nel Pannello VAR. Prova insieme al co-amministratore segnalazioni, missioni, Jolly, Ruota, Bonus Lampo e votazioni. La scritta **MODALITÀ PROVA** resta visibile a tutti.
+4. Tu e il co-amministratore vedrete automaticamente la scheda **Pannello VAR** dopo l’ingresso con i primi due codici.
+5. Prima di assegnare missioni, punti o approvare outfit veri, premi **Avvia prova** nel Pannello VAR. Durante la prova puoi assegnare missioni e simulare con il co-amministratore segnalazioni, Jolly, Ruota, Bonus Lampo e votazioni. La scritta **MODALITÀ PROVA** resta visibile a tutti.
 6. Finita la simulazione, premi **Azzera e torna in preparazione** e scrivi `AZZERA PROVA`. Vengono cancellati punti, Jolly usati, missioni assegnate, segnalazioni e relative foto, feed, notifiche, Ruota e voti. Restano profili, foto profilo e codici già usati. L’azzeramento è riservato all’organizzatrice e non sarà più possibile dopo l’avvio ufficiale.
-7. Nel Pannello VAR, premi **Avvia partita ufficiale** e scrivi `PARTITA` solo quando tutti sono pronti. Da quel momento i risultati sono definitivi. I due pulsanti sono distinti proprio per evitare un avvio involontario.
+7. Quando gli invitati sono entrati, usa **Missioni segrete → Assegna a tutti i profili senza missioni**: ogni profilo riceve tre missioni casuali adatte alla propria classifica. I ritardatari si possono assegnare singolarmente. Poi premi **Avvia partita ufficiale** e scrivi `PARTITA` solo quando tutti sono pronti. Da quel momento i risultati sono definitivi.
 
 ## Durante la festa
 

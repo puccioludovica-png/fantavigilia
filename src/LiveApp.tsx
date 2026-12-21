@@ -535,7 +535,7 @@ export default function LiveApp() {
       </section>
       <section className="simple-card">
         <h2>Missioni segrete</h2>
-        <p>Assegna tre missioni casuali a ogni profilo quando gli invitati sono entrati. Ogni giocatore vede solo le proprie.</p>
+        <p>Assegna tre missioni casuali a ogni profilo quando gli invitati sono entrati. Ogni giocatore vede solo le proprie. Se vuoi simulare la serata, avvia prima la modalità prova: l’azzeramento cancellerà le missioni di test.</p>
         {players.some((player) => !missions.some((mission) => mission.player_id === player.id)) && <button className="primary-button admin-bulk-button" type="button" disabled={busy} onClick={() => void run(async () => {
           const result = await supabase.rpc('assign_missions_to_all', { p_game_id: game.id })
           if (result.error) throw result.error
