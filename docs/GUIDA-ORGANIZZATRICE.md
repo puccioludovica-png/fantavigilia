@@ -7,18 +7,20 @@
 3. Ogni adulto apre il link, sceglie nome, festa e foto, poi spunta gli elementi del proprio outfit. Il totale iniziale mostrato è provvisorio finché il VAR non lo verifica. Per i bambini, l’adulto entra prima con il proprio codice e poi usa “Aggiungi un profilo junior”. I bambini non hanno bisogno di telefono.
    Dopo l’ingresso, la scheda **Profilo** nella barra in basso permette di cambiare nome, festività e foto. Chi gestisce un junior può selezionare il profilo del bambino e modificarlo allo stesso modo.
 4. Tu e il co-amministratore vedrete automaticamente la scheda **Pannello VAR** dopo l’ingresso con i primi due codici. Assegna tre missioni a ogni profilo quando gli invitati sono entrati.
-5. Se vuoi provare il gioco, fallo prima di avviare la partita ufficiale. Nel pannello c’è “Azzera dati di prova”: cancella punti, Jolly usati, missioni assegnate, segnalazioni, feed, Ruota e voti, ma mantiene profili, foto e codici già usati. La funzione è disponibile solo mentre la partita è in preparazione e solo per l’organizzatrice.
+5. Prima di assegnare punti o approvare outfit veri, premi **Avvia prova** nel Pannello VAR. Prova insieme al co-amministratore segnalazioni, missioni, Jolly, Ruota, Bonus Lampo e votazioni. La scritta **MODALITÀ PROVA** resta visibile a tutti.
+6. Finita la simulazione, premi **Azzera e torna in preparazione** e scrivi `AZZERA PROVA`. Vengono cancellati punti, Jolly usati, missioni assegnate, segnalazioni e relative foto, feed, notifiche, Ruota e voti. Restano profili, foto profilo e codici già usati. L’azzeramento è riservato all’organizzatrice e non sarà più possibile dopo l’avvio ufficiale.
+7. Nel Pannello VAR, premi **Avvia partita ufficiale** e scrivi `PARTITA` solo quando tutti sono pronti. Da quel momento i risultati sono definitivi. I due pulsanti sono distinti proprio per evitare un avvio involontario.
 
 ## Durante la festa
 
-- Premi **Avvia partita** nel Pannello VAR quando siete pronti.
+- La campanella in alto mostra avvisi personali per le decisioni del VAR e avvisi per tutti quando partono annunci, Ruota, Bonus Lampo e votazioni. Il numero indica quelli ancora da leggere. Gli avvisi arrivano mentre l’app è aperta e si ritrovano alla riapertura; non sono notifiche di sistema a schermo bloccato.
 - Le segnalazioni, le missioni completate, le sfide della Ruota e i Bonus Lampo arrivano in coda al VAR. Il co-amministratore può approvarle mentre tu giochi. I punti non cambiano finché un evento da verificare non viene approvato.
 - Gli outfit dichiarati arrivano in una coda separata. Controlla la foto, togli la spunta agli elementi non confermati e premi **Conferma**: il punteggio iniziale si calcola da solo. Il tuo outfit deve essere approvato dal co-amministratore, e viceversa. Chi era già entrato prima dell’aggiunta della checklist la trova nella dashboard e in **Profilo**.
 - Una nuova regola della categoria **outfit**, attiva e valida una sola volta, compare automaticamente nella checklist. Le regole junior restano nella classifica separata.
 - Chi segnala può allegare una foto facoltativa. Il VAR la apre dalla segnalazione e può rivederla nelle segnalazioni già esaminate. La prova è privata: la vedono soltanto chi l'ha caricata e gli amministratori.
 - In **VAR → Chiama il VAR**, l’invitato sceglie la persona e apre la tendina dei bonus e malus, raggruppati per categoria. L’anteprima mostra i punti della regola e i +3 previsti per una segnalazione confermata. I punteggi non cambiano prima dell’approvazione.
 - Puoi assegnare punti manuali con un motivo, mandare annunci, regalare Jolly e giri della Ruota, attivare la Ruota e lanciare Bonus Lampo.
-- La Ruota è sempre visibile come anteprima. I giocatori possono girarla soltanto dopo **Avvia partita**, **Attiva Ruota** e l’assegnazione di almeno un giro nel pannello VAR.
+- La Ruota è sempre visibile come anteprima. I giocatori possono girarla soltanto dopo **Avvia partita ufficiale**, **Attiva Ruota** e l’assegnazione di almeno un giro nel pannello VAR.
 - Nel pannello puoi correggere nomi e festività e consultare lo storico dei punti. Le modifiche manuali dei punti compaiono anche nel feed con la motivazione.
 - Se qualcuno segnala due volte lo stesso episodio, rifiuta il duplicato. Le regole una tantum e gli intervalli minimi sono controllati dal server.
 - Verso la fine, puoi oscurare la classifica per creare suspense.

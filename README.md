@@ -4,7 +4,7 @@ Web app privata per la festa del 24 dicembre 2026: tutte le feste tranne Natale.
 
 ## Stato
 
-La versione corrente offre ingresso con codice personale e foto profilo, checklist outfit con totale provvisorio e verifica unica del VAR, sessione persistente, modifica del profilo, classifica adulti e junior, feed, segnalazioni VAR con foto facoltativa privata, missioni segrete, Jolly, Ruota della Sfortuna visibile anche in anteprima, Bonus Lampo, votazioni anonime, bonus segreti e premiazione animata. Il pannello VAR consente di gestire regole, missioni, punteggi, sfide, votazioni e fasi della partita. I punti sono assegnati esclusivamente tramite funzioni del database con controlli di autorizzazione e storico.
+La versione corrente offre ingresso con codice personale e foto profilo, checklist outfit con totale provvisorio e verifica unica del VAR, sessione persistente, modifica del profilo, classifica adulti e junior, feed, segnalazioni VAR con foto facoltativa privata, missioni segrete, Jolly, Ruota della Sfortuna visibile anche in anteprima, Bonus Lampo, votazioni anonime, bonus segreti e premiazione animata. Sono presenti notifiche interne in tempo reale con storico personale e una modalità prova azzerabile prima dell’avvio ufficiale. Il pannello VAR consente di gestire regole, missioni, punteggi, sfide, votazioni e fasi della partita. I punti sono assegnati esclusivamente tramite funzioni del database con controlli di autorizzazione e storico.
 
 La guida pratica per la serata è in [docs/GUIDA-ORGANIZZATRICE.md](docs/GUIDA-ORGANIZZATRICE.md).
 
@@ -29,4 +29,4 @@ Il codice del sito è pubblico. Le partite, le foto, le missioni e i punteggi so
 
 ## Prima della festa
 
-I 14 codici adulti e i 4 codici junior sono conservati solo in `local-secrets/inviti-official.csv`. I primi due sono riservati all’organizzatrice e al co-amministratore: il ruolo VAR viene assegnato automaticamente al primo utilizzo. Le schede QR personali da consegnare in privato sono in `local-secrets/inviti-official.pdf`. Non pubblicare quel PDF né inviarlo in un gruppo comune. La partita è ancora in modalità di preparazione, con tutti i 18 codici ufficiali inutilizzati.
+I 14 codici adulti e i 4 codici junior sono conservati solo in `local-secrets/inviti-official.csv`. I primi due sono riservati all’organizzatrice e al co-amministratore: il ruolo VAR viene assegnato automaticamente al primo utilizzo. Le schede QR personali da consegnare in privato sono in `local-secrets/inviti-official.pdf`. Non pubblicare quel PDF né inviarlo in un gruppo comune. La partita è ancora in modalità di preparazione; l’organizzatrice ha già usato il proprio codice, gli altri 17 sono inutilizzati. Avviare la modalità prova dal Pannello VAR e azzerarla prima dell’avvio ufficiale.

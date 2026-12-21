@@ -4,7 +4,7 @@ import { isConfigured, supabase, uploadProfilePhoto, uploadReportEvidence } from
 import './game.css'
 import './live.css'
 
-type Screen = 'gioca' | 'classifica' | 'feed' | 'var' | 'profilo' | 'outfit' | 'admin' | 'ruota' | 'lampo' | 'vota' | 'finale'
+type Screen = 'gioca' | 'classifica' | 'feed' | 'notifiche' | 'var' | 'profilo' | 'outfit' | 'admin' | 'ruota' | 'lampo' | 'vota' | 'finale'
 type Division = 'adulti' | 'junior'
 type Player = { id: string; game_id: string; nickname: string; holiday: string; division: Division; photo_path: string | null }
 type Rule = { id: string; game_id: string; category: string; title: string; points: number; once_per_player: boolean; min_interval_seconds: number; applies_to: Division | 'tutti'; active: boolean }
@@ -12,9 +12,10 @@ type Report = { id: string; reporter_player_id: string; target_player_id: string
 type Score = { id: string; player_id: string; delta: number; source_type: string; source_id: string; reversal_of: string | null; visibility: 'public' | 'hidden'; created_at: string }
 type Joker = { id: string; player_id: string; status: string }
 type Feed = { id: string; kind: string; message: string; created_at: string }
+type AppNotification = { id: string; kind: string; message: string; screen: Screen; read_at: string | null; created_at: string }
 type Mission = { id: string; player_id: string; title: string; points: number; status: string }
 type MissionTemplate = { id: string; title: string; points: number; division: Division | 'tutti'; active: boolean }
-type Game = { id: string; title: string; state: 'setup' | 'active' | 'finished'; leaderboard_hidden: boolean; wheel_enabled: boolean; voting_state: 'not_started' | 'open' | 'closed' | 'revealed'; secrets_revealed: boolean; presentation_active: boolean }
+type Game = { id: string; title: string; state: 'setup' | 'active' | 'finished'; practice_mode: boolean; official_started_at: string | null; leaderboard_hidden: boolean; wheel_enabled: boolean; voting_state: 'not_started' | 'open' | 'closed' | 'revealed'; secrets_revealed: boolean; presentation_active: boolean }
 type WheelOutcome = { id: string; title: string; action: string; points: number; weight: number; active: boolean }
 type WheelCredit = { player_id: string; remaining: number }
 type WheelSpin = { id: string; player_id: string; outcome_id: string; title: string; action: string; points: number; status: string; created_at: string }
@@ -31,6 +32,7 @@ type FormMode = 'main' | 'junior'
 
 const messageFrom = (error: unknown) => error instanceof Error ? error.message : String(error)
 const pointsText = (points: number) => `${points > 0 ? '+' : ''}${points}`
+const notificationEmoji = (kind: string) => ({ announcement: '📣', flash: '⚡', vote: '🗳️', wheel: '🎰', final: '👑', outfit: '👗', mission: '🔒', var: '🐍', game: '🎉' })[kind as 'announcement'] ?? '🔔'
 const reportCategories = [
   { id: 'outfit', label: '👗 Outfit' },
   { id: 'parole', label: '💬 Parole e frasi' },
@@ -71,6 +73,8 @@ export default function LiveApp() {
   const [scores, setScores] = useState<Score[]>([])
   const [jokers, setJokers] = useState<Joker[]>([])
   const [feed, setFeed] = useState<Feed[]>([])
+  const [notifications, setNotifications] = useState<AppNotification[]>([])
+  const [notificationToast, setNotificationToast] = useState<AppNotification | null>(null)
   const [missions, setMissions] = useState<Mission[]>([])
   const [missionTemplates, setMissionTemplates] = useState<MissionTemplate[]>([])
   const [wheelOutcomes, setWheelOutcomes] = useState<WheelOutcome[]>([])
@@ -119,13 +123,14 @@ export default function LiveApp() {
   const [jollyTarget, setJollyTarget] = useState('')
   const photosCache = useRef<Record<string, { url: string; expiresAt: number }>>({})
   const evidenceCache = useRef<Record<string, { url: string; expiresAt: number }>>({})
+  const newestNotificationRef = useRef<string | null>(null)
 
   const refresh = useCallback(async () => {
     if (!isConfigured) { setLoading(false); return }
     const session = await supabase.auth.getSession()
     if (session.error) throw session.error
     if (!session.data.session) {
-      setGame(null); setPlayers([]); setOwnedIds([]); setLoading(false); return
+      setGame(null); setPlayers([]); setOwnedIds([]); setNotifications([]); newestNotificationRef.current = null; setLoading(false); return
     }
     const controls = await supabase.from('player_controls').select('player_id')
     if (controls.error) throw controls.error
@@ -138,8 +143,8 @@ export default function LiveApp() {
     const allPlayers = playerResult.data as Player[]
     const currentGameId = allPlayers.find((p) => ids.includes(p.id))?.game_id
     if (!currentGameId) { setLoading(false); return }
-    const [gameResult, rulesResult, reportsResult, scoresResult, jokersResult, feedResult, missionsResult, missionTemplatesResult, adminResult, wheelOutcomesResult, wheelCreditsResult, wheelSpinsResult, flashChallengesResult, flashClaimsResult, flashMembersResult, voteCategoriesResult, myVotesResult, secretRulesResult, secretAwardsResult, outfitClaimsResult] = await Promise.all([
-      supabase.from('games').select('id,title,state,leaderboard_hidden,wheel_enabled,voting_state,secrets_revealed,presentation_active').eq('id', currentGameId).single(),
+    const [gameResult, rulesResult, reportsResult, scoresResult, jokersResult, feedResult, missionsResult, missionTemplatesResult, adminResult, wheelOutcomesResult, wheelCreditsResult, wheelSpinsResult, flashChallengesResult, flashClaimsResult, flashMembersResult, voteCategoriesResult, myVotesResult, secretRulesResult, secretAwardsResult, outfitClaimsResult, notificationsResult] = await Promise.all([
+      supabase.from('games').select('id,title,state,practice_mode,official_started_at,leaderboard_hidden,wheel_enabled,voting_state,secrets_revealed,presentation_active').eq('id', currentGameId).single(),
       supabase.from('rules').select('id,game_id,category,title,points,once_per_player,min_interval_seconds,applies_to,active').eq('game_id', currentGameId).order('category').order('title'),
       supabase.from('reports').select('id,reporter_player_id,target_player_id,rule_id,note,evidence_path,status,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }),
       supabase.from('score_entries').select('id,player_id,delta,source_type,source_id,reversal_of,visibility,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }),
@@ -159,8 +164,9 @@ export default function LiveApp() {
       supabase.from('secret_rules').select('id,title,description,points,active').eq('game_id', currentGameId).order('created_at'),
       supabase.from('secret_awards').select('id,rule_id,player_id,created_at').eq('game_id', currentGameId).order('created_at'),
       supabase.from('outfit_claims').select('id,player_id,declared_rule_ids,approved_rule_ids,status').eq('game_id', currentGameId),
+      supabase.from('notifications').select('id,kind,message,screen,read_at,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }).limit(100),
     ])
-    for (const result of [gameResult, rulesResult, reportsResult, scoresResult, jokersResult, feedResult, missionsResult, missionTemplatesResult, adminResult, wheelOutcomesResult, wheelCreditsResult, wheelSpinsResult, flashChallengesResult, flashClaimsResult, flashMembersResult, voteCategoriesResult, myVotesResult, secretRulesResult, secretAwardsResult, outfitClaimsResult]) {
+    for (const result of [gameResult, rulesResult, reportsResult, scoresResult, jokersResult, feedResult, missionsResult, missionTemplatesResult, adminResult, wheelOutcomesResult, wheelCreditsResult, wheelSpinsResult, flashChallengesResult, flashClaimsResult, flashMembersResult, voteCategoriesResult, myVotesResult, secretRulesResult, secretAwardsResult, outfitClaimsResult, notificationsResult]) {
       if (result.error) throw result.error
     }
     const gameData = gameResult.data as Game
@@ -185,6 +191,12 @@ export default function LiveApp() {
     setScores(scoresResult.data as Score[])
     setJokers(jokersResult.data as Joker[])
     setFeed(feedResult.data as Feed[])
+    const nextNotifications = notificationsResult.data as AppNotification[]
+    if (newestNotificationRef.current !== null && nextNotifications[0] && nextNotifications[0].id !== newestNotificationRef.current && !nextNotifications[0].read_at) {
+      setNotificationToast(nextNotifications[0])
+    }
+    newestNotificationRef.current = nextNotifications[0]?.id ?? ''
+    setNotifications(nextNotifications)
     setMissions(missionsResult.data as Mission[])
     setMissionTemplates(missionTemplatesResult.data as MissionTemplate[])
     setWheelOutcomes(wheelOutcomesResult.data as WheelOutcome[])
@@ -236,11 +248,17 @@ export default function LiveApp() {
     return () => window.clearInterval(timer)
   }, [])
 
+  useEffect(() => {
+    if (!notificationToast) return
+    const timer = window.setTimeout(() => setNotificationToast(null), 6500)
+    return () => window.clearTimeout(timer)
+  }, [notificationToast])
+
   const gameId = game?.id
   useEffect(() => {
     if (!gameId || !isConfigured) return
     const channel = supabase.channel(`game-${gameId}`)
-    for (const table of ['games', 'players', 'rules', 'reports', 'outfit_claims', 'score_entries', 'jokers', 'feed_events', 'mission_assignments', 'mission_templates', 'wheel_outcomes', 'wheel_credits', 'wheel_spins', 'flash_challenges', 'flash_claims', 'flash_claim_members', 'vote_categories', 'secret_rules', 'secret_awards']) {
+    for (const table of ['games', 'players', 'rules', 'reports', 'outfit_claims', 'score_entries', 'jokers', 'feed_events', 'notifications', 'mission_assignments', 'mission_templates', 'wheel_outcomes', 'wheel_credits', 'wheel_spins', 'flash_challenges', 'flash_claims', 'flash_claim_members', 'vote_categories', 'secret_rules', 'secret_awards']) {
       channel.on('postgres_changes', { event: '*', schema: 'public', table, filter: `${table === 'games' ? 'id' : 'game_id'}=eq.${gameId}` }, () => refresh().catch(() => undefined))
     }
     channel.subscribe()
@@ -248,6 +266,7 @@ export default function LiveApp() {
   }, [gameId, refresh])
 
   const activePlayer = players.find((p) => p.id === activeId)
+  const unreadNotifications = notifications.filter((item) => !item.read_at).length
   const activeOutfitClaim = outfitClaims.find((claim) => claim.player_id === activeId)
   const outfitRules = rules.filter((rule) => rule.category === 'outfit' && rule.once_per_player && rule.active && activePlayer && (rule.applies_to === 'tutti' || rule.applies_to === activePlayer.division))
   const provisionalOutfitPoints = outfitRules.filter((rule) => outfitSelection.includes(rule.id)).reduce((total, rule) => total + rule.points, 0)
@@ -304,6 +323,19 @@ export default function LiveApp() {
     try { await action(); await refresh(); if (success) setNotice(success) }
     catch (err) { setError(messageFrom(err)); try { await refresh() } catch { /* mostriamo l’errore originale */ } }
     finally { setBusy(false) }
+  }
+
+  async function resetPracticeAndEvidence() {
+    if (!game) return
+    const evidencePaths = [...new Set(reports.map((report) => report.evidence_path).filter((path): path is string => Boolean(path)))]
+    const reset = await supabase.rpc('reset_test_data', { p_game_id: game.id })
+    if (reset.error) throw reset.error
+    for (let index = 0; index < evidencePaths.length; index += 50) {
+      const removed = await supabase.storage.from('report-evidence').remove(evidencePaths.slice(index, index + 50))
+      if (removed.error) throw new Error('Prova azzerata, ma alcune foto VAR di prova non sono state eliminate. Contatta l’organizzatrice.')
+    }
+    setNotificationToast(null)
+    newestNotificationRef.current = null
   }
 
   function openOutfit(playerId = activeId) {
@@ -387,22 +419,30 @@ export default function LiveApp() {
       <span className="eyebrow">CABINA DI REGIA</span><h1>Pannello<br />VAR<span>.</span></h1>
       <p>Le richieste sono già in coda. Approva solo quando hai verificato l’episodio.</p>
       <section className="simple-card">
-        <h2>Partita</h2><p>Stato: <strong>{game.state}</strong></p>
+        <h2>Partita</h2><p>Stato: <strong>{game.practice_mode ? game.state === 'active' ? 'Prova in corso' : 'Prova conclusa' : game.state === 'setup' ? 'In preparazione' : game.state === 'active' ? 'Partita ufficiale in corso' : 'Partita conclusa'}</strong></p>
         <div className="admin-actions">
-          <button type="button" disabled={busy || game.state !== 'setup'} onClick={() => void run(async () => {
-            const result = await supabase.from('games').update({ state: 'active' }).eq('id', game.id)
-            if (result.error) throw result.error
-          }, 'Partita avviata!')}>Avvia partita</button>
+          {adminRole === 'owner' && game.state === 'setup' && !game.official_started_at && <>
+            <button type="button" disabled={busy} onClick={() => void run(async () => {
+              const result = await supabase.rpc('start_practice', { p_game_id: game.id })
+              if (result.error) throw result.error
+            }, 'Prova generale avviata. Potrai azzerarla dal pannello.')}>Avvia prova</button>
+            <button type="button" disabled={busy} onClick={() => {
+              if (window.prompt('Per avviare la partita ufficiale scrivi PARTITA. Dopo il via non potrai azzerare i punti.') === 'PARTITA') void run(async () => {
+                const result = await supabase.rpc('start_official_game', { p_game_id: game.id })
+                if (result.error) throw result.error
+              }, 'Partita ufficiale avviata!')
+            }}>Avvia partita ufficiale</button>
+          </>}
           <button type="button" disabled={busy} onClick={() => void run(async () => {
             const result = await supabase.from('games').update({ leaderboard_hidden: !game.leaderboard_hidden }).eq('id', game.id)
             if (result.error) throw result.error
           })}>{game.leaderboard_hidden ? 'Mostra classifica' : 'Oscura classifica'}</button>
           <button type="button" disabled={busy || game.state !== 'active'} onClick={() => {
-            if (window.confirm('Chiudere definitivamente la partita?')) void run(async () => {
-              const result = await supabase.from('games').update({ state: 'finished' }).eq('id', game.id)
+            if (window.confirm(game.practice_mode ? 'Concludere la simulazione? Potrai ancora azzerarla.' : 'Concludere definitivamente la partita?')) void run(async () => {
+              const result = await supabase.rpc('finish_game', { p_game_id: game.id })
               if (result.error) throw result.error
-            }, 'Partita conclusa.')
-          }}>Concludi partita</button>
+            }, game.practice_mode ? 'Prova conclusa.' : 'Partita conclusa.')
+          }}>{game.practice_mode ? 'Concludi prova' : 'Concludi partita'}</button>
           <button type="button" disabled={busy || game.presentation_active || game.state !== 'finished' || game.voting_state !== 'revealed' || !game.secrets_revealed} onClick={() => void run(async () => {
             const result = await supabase.rpc('start_presentation', { p_game_id: game.id })
             if (result.error) throw result.error
@@ -816,15 +856,12 @@ export default function LiveApp() {
         <label className="check-row"><input name="once" type="checkbox" defaultChecked />Una sola volta per persona</label>
         <button className="primary-button" disabled={busy} type="submit">Aggiungi regola</button>
       </form>
-      {adminRole === 'owner' && game.state === 'setup' && <section className="simple-card danger-card">
-        <h2>Azzeramento prove</h2>
-        <p>Rimette punti, Jolly, missioni e feed a zero. Mantiene partecipanti, foto e codici già usati.</p>
+      {adminRole === 'owner' && !game.official_started_at && (game.state === 'setup' || game.practice_mode) && <section className="simple-card danger-card">
+        <h2>{game.practice_mode ? 'Termina e azzera la prova' : 'Azzeramento prove'}</h2>
+        <p>Riporta il gioco in preparazione e cancella i risultati della simulazione. Mantiene partecipanti, foto profilo e codici già usati. Non sarà disponibile dopo l’avvio ufficiale.</p>
         <button type="button" disabled={busy} onClick={() => {
-          if (window.prompt('Per azzerare le prove scrivi AZZERA') === 'AZZERA') void run(async () => {
-            const result = await supabase.rpc('reset_test_data', { p_game_id: game.id })
-            if (result.error) throw result.error
-          }, 'Dati di prova azzerati.')
-        }}>Azzera prove</button>
+          if (window.prompt('Per cancellare tutti i punti e gli eventi di prova scrivi AZZERA PROVA') === 'AZZERA PROVA') void run(resetPracticeAndEvidence, 'Prova azzerata. Il gioco è di nuovo in preparazione.')
+        }}>{game.practice_mode ? 'Azzera e torna in preparazione' : 'Azzera dati di prova'}</button>
       </section>}
     </section>
   }
@@ -859,12 +896,14 @@ export default function LiveApp() {
   ] as const
   const board = rankings[division]
   return <div className={`game-shell ${(screen === 'finale' || screen === 'classifica') && tvMode ? 'game-shell--tv' : ''}`}>
-    <header className="game-header"><AppMark /><div className="header-actions">{isAdmin && <button className="header-icon" type="button" aria-label="Pannello amministratore" onClick={() => setScreen('admin')}><Crown size={20} /></button>}<button className="header-icon" type="button" aria-label="Vai al feed" onClick={() => setScreen('feed')}><Bell size={20} /></button></div></header>
+    <header className="game-header"><AppMark /><div className="header-actions">{isAdmin && <button className="header-icon" type="button" aria-label="Pannello amministratore" onClick={() => setScreen('admin')}><Crown size={20} /></button>}<button className="header-icon notification-bell" type="button" aria-label={`Notifiche${unreadNotifications ? `, ${unreadNotifications} da leggere` : ''}`} onClick={() => { setNotificationToast(null); setScreen('notifiche') }}><Bell size={20} />{unreadNotifications > 0 && <span className="notification-badge">{unreadNotifications > 99 ? '99+' : unreadNotifications}</span>}</button></div></header>
     <main className="game-main">
       {error && <p className="form-error" role="alert">{error}</p>}
       {notice && <p className="form-notice" role="status">{notice}</p>}
+      {game.practice_mode && <div className="practice-banner" role="status">🧪 MODALITÀ PROVA · I punti saranno azzerati prima della partita ufficiale</div>}
+      {notificationToast && <button className="notification-toast" type="button" onClick={() => { setNotificationToast(null); setScreen('notifiche') }}><span>{notificationEmoji(notificationToast.kind)}</span><strong>{notificationToast.message}</strong><ChevronRight size={18} /></button>}
       {screen === 'gioca' && activePlayer && <>
-        <section className="party-hero"><span className="hero-kicker"><span className="hero-dot" /> 24 DICEMBRE · {game.state === 'active' ? 'PARTITA IN CORSO' : game.state === 'setup' ? 'IN ATTESA DEL VIA' : 'PARTITA CONCLUSA'}</span><h1>Tutte le feste.<br /><em>Tranne una.</em></h1><p>La serata in cui ogni festività ha qualcosa da dimostrare.</p><span className="hero-spark hero-spark-a" aria-hidden="true">✳</span></section>
+        <section className="party-hero"><span className="hero-kicker"><span className="hero-dot" /> 24 DICEMBRE · {game.practice_mode ? 'PROVA GENERALE' : game.state === 'active' ? 'PARTITA IN CORSO' : game.state === 'setup' ? 'IN ATTESA DEL VIA' : 'PARTITA CONCLUSA'}</span><h1>Tutte le feste.<br /><em>Tranne una.</em></h1><p>La serata in cui ogni festività ha qualcosa da dimostrare.</p><span className="hero-spark hero-spark-a" aria-hidden="true">✳</span></section>
         {activeFlashes.length > 0 && <button className="flash-alert" type="button" onClick={() => setScreen('lampo')}><span>⚡</span><div><strong>Bonus Lampo attivo!</strong><small>{activeFlashes[0].title} · {flashTimeText(activeFlashes[0])}</small></div><ChevronRight size={20} /></button>}
         {game.voting_state !== 'not_started' && <button className="vote-alert" type="button" onClick={() => setScreen('vota')}><span>🗳️</span><div><strong>{game.voting_state === 'open' ? 'Votazioni aperte' : game.voting_state === 'revealed' ? 'Premi svelati' : 'Votazioni chiuse'}</strong><small>{game.voting_state === 'open' ? 'Scegli i tuoi preferiti' : 'Scopri i premi speciali'}</small></div><ChevronRight size={20} /></button>}
         {game.presentation_active && <button className="final-alert" type="button" onClick={() => { setFinalStage(0); setScreen('finale') }}><span>👑</span><div><strong>Premiazione finale</strong><small>Il vincitore sta per essere proclamato</small></div><ChevronRight size={20} /></button>}
@@ -1022,6 +1061,20 @@ export default function LiveApp() {
           </div>}
           <div className="leader-list">{board.map((p, index) => <div className="leader-row" key={p.id}><span>{index + 1}</span><Avatar player={p} photo={photos[p.id]} /><div><strong>{p.nickname}</strong><small>{p.holiday}</small></div><strong>{rankings.totals.get(p.id) ?? 0} <small>pt</small></strong><span className={`rank-shift ${rankMovement.get(p.id) ? rankMovement.get(p.id)! > 0 ? 'up' : 'down' : ''}`} aria-label={rankMovement.get(p.id) ? `${Math.abs(rankMovement.get(p.id)!)} posizioni ${rankMovement.get(p.id)! > 0 ? 'in salita' : 'in discesa'}` : 'Posizione invariata'}>{rankMovement.get(p.id) ? rankMovement.get(p.id)! > 0 ? '↑' : '↓' : '·'}</span></div>)}</div>
         </>}
+      </section>}
+      {screen === 'notifiche' && <section className="screen-page notifications-page"><span className="eyebrow">SE SUCCEDE QUALCOSA, LO SAI</span><h1>Notifiche<span>.</span></h1><p>Gli avvisi arrivano qui in tempo reale mentre l’app è aperta. Se la chiudi, li ritrovi quando torni.</p>
+        {unreadNotifications > 0 && <button className="mark-read-button" type="button" disabled={busy} onClick={() => void run(async () => {
+          const result = await supabase.from('notifications').update({ read_at: new Date().toISOString() }).eq('game_id', game.id).is('read_at', null)
+          if (result.error) throw result.error
+        }, 'Tutte le notifiche sono state lette.')}>Segna tutte come lette ({unreadNotifications})</button>}
+        <div className="notifications-list">{notifications.length ? notifications.map((item) => <button className={`notification-item ${item.read_at ? '' : 'unread'}`} type="button" key={item.id} disabled={busy} onClick={() => void run(async () => {
+          if (!item.read_at) {
+            const result = await supabase.from('notifications').update({ read_at: new Date().toISOString() }).eq('id', item.id)
+            if (result.error) throw result.error
+          }
+          setScreen(item.screen)
+          window.scrollTo({ top: 0, behavior: 'smooth' })
+        })}><span className="notification-emoji">{notificationEmoji(item.kind)}</span><span className="notification-copy"><small>{new Date(item.created_at).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</small><strong>{item.message}</strong></span><ChevronRight size={17} /></button>) : <p className="empty-card">Nessuna notifica per ora. La festa deve ancora scaldarsi.</p>}</div>
       </section>}
       {screen === 'feed' && <section className="screen-page"><span className="eyebrow">NESSUNO È AL SICURO</span><h1>Feed della<br />vergogna<span>.</span></h1><p>Solo eventi convalidati dal VAR.</p><div className="feed-list">{feed.length ? feed.map((event) => <article key={event.id}><span className={`feed-chip ${event.kind === 'jolly' ? 'drama' : 'good'}`}>{event.kind === 'jolly' ? '🃏' : '★'}</span><div><small>{new Date(event.created_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}</small><h2>{event.message}</h2></div></article>) : <p className="empty-card">La vergogna non ha ancora lasciato tracce.</p>}</div></section>}
       {screen === 'var' && <section className="screen-page">
