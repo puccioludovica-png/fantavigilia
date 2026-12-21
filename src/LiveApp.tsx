@@ -4,7 +4,7 @@ import { isConfigured, supabase, uploadProfilePhoto, uploadReportEvidence } from
 import './game.css'
 import './live.css'
 
-type Screen = 'gioca' | 'classifica' | 'feed' | 'notifiche' | 'var' | 'profilo' | 'outfit' | 'admin' | 'ruota' | 'lampo' | 'vota' | 'finale'
+type Screen = 'gioca' | 'classifica' | 'feed' | 'notifiche' | 'var' | 'verifiche' | 'profilo' | 'outfit' | 'admin' | 'ruota' | 'lampo' | 'vota' | 'finale'
 type Division = 'adulti' | 'junior'
 type Player = { id: string; game_id: string; nickname: string; holiday: string; division: Division; photo_path: string | null }
 type Rule = { id: string; game_id: string; category: string; title: string; points: number; once_per_player: boolean; min_interval_seconds: number; applies_to: Division | 'tutti'; active: boolean; jolly_cancellable: boolean }
@@ -74,6 +74,7 @@ export default function LiveApp() {
   const [reports, setReports] = useState<Report[]>([])
   const [reportAppeals, setReportAppeals] = useState<ReportAppeal[]>([])
   const [varReviewNotes, setVarReviewNotes] = useState<Record<string, string>>({})
+  const [falseReportFlags, setFalseReportFlags] = useState<Record<string, boolean>>({})
   const [appealNotes, setAppealNotes] = useState<Record<string, string>>({})
   const [outfitClaims, setOutfitClaims] = useState<OutfitClaim[]>([])
   const [outfitSelection, setOutfitSelection] = useState<string[]>([])
@@ -432,14 +433,63 @@ export default function LiveApp() {
     }, 'Profilo creato. Benvenuta o benvenuto alla festa!')
   }
 
+  function renderQuickVar() {
+    const pendingReports = reports.filter((report) => report.status === 'pending')
+    const pendingAppeals = reportAppeals.filter((appeal) => appeal.status === 'pending')
+    const otherPending = outfitClaims.filter((claim) => claim.status === 'pending').length
+      + missions.filter((mission) => mission.status === 'claimed').length
+      + wheelSpins.filter((spin) => spin.status === 'pending').length
+      + flashClaims.filter((claim) => claim.status === 'pending').length
+    return <section className="screen-page quick-var-page">
+      <span className="eyebrow">VERDETTI IN TEMPO REALE</span><h1>Verifiche<br />VAR<span>.</span></h1>
+      <p>Qui decidi le segnalazioni e le contestazioni. Le impostazioni del gioco sono nella Regia.</p>
+      <div className="quick-var-tools"><button type="button" onClick={() => setScreen('var')}>+ Fai una segnalazione</button><button type="button" onClick={() => setScreen('admin')}>⚙️ Apri la Regia</button></div>
+      <section className="simple-card quick-var-queue"><h2>Segnalazioni <small>{pendingReports.length} in attesa</small></h2>
+        {pendingReports.length ? pendingReports.map((report) => {
+          const target = players.find((player) => player.id === report.target_player_id)
+          const reporter = players.find((player) => player.id === report.reporter_player_id)
+          const rule = rules.find((item) => item.id === report.rule_id)
+          const isFalse = Boolean(falseReportFlags[report.id])
+          const note = (varReviewNotes[report.id] ?? '').trim()
+          const ownReport = ownedIds.includes(report.reporter_player_id)
+          return <article className="quick-var-report" key={report.id}>
+            <div className="quick-var-report-head"><span className="quick-var-avatar">{target && <Avatar player={target} photo={photos[target.id]} />}</span><div><strong>{target?.nickname ?? 'Invitato'}</strong><small>Segnalato da {reporter?.nickname ?? 'un invitato'}</small></div><b className={(rule?.points ?? 0) < 0 ? 'negative' : ''}>{pointsText(rule?.points ?? 0)} pt</b></div>
+            <h3>{rule?.title ?? 'Regola'}</h3>
+            {report.note && <p className="quick-var-note">“{report.note}”</p>}
+            {evidenceUrls[report.id] && <a className="evidence-link" href={evidenceUrls[report.id]} target="_blank" rel="noreferrer">📷 Guarda la foto allegata</a>}
+            <details className="quick-var-options"><summary>Motivazione e opzioni del rifiuto</summary><label>Motivazione <small>facoltativa; obbligatoria se la segnalazione è inventata</small><input type="text" maxLength={400} value={varReviewNotes[report.id] ?? ''} onChange={(event) => setVarReviewNotes((current) => ({ ...current, [report.id]: event.target.value }))} placeholder="Perché accetti o rifiuti?" /></label><label className="quick-var-false"><input type="checkbox" checked={isFalse} onChange={(event) => setFalseReportFlags((current) => ({ ...current, [report.id]: event.target.checked }))} /> Segnalazione inventata: −5 punti a chi l’ha inviata</label></details>
+            {ownReport && <p className="quick-var-self">La tua segnalazione deve essere decisa dal co-amministratore.</p>}
+            <div className="quick-var-decisions"><button type="button" disabled={busy || ownReport} onClick={() => void run(async () => {
+              const result = await supabase.rpc('review_report_verdict', { p_report_id: report.id, p_verdict: 'approve', p_review_note: note || null })
+              if (result.error) throw result.error
+            }, 'Segnalazione accettata; punti aggiornati.')}>Accetta</button><button type="button" disabled={busy || ownReport || (isFalse && note.length < 5)} onClick={() => {
+              if (isFalse && !window.confirm('Confermi che la segnalazione è inventata? Il segnalante perderà 5 punti.')) return
+              void run(async () => {
+                const result = await supabase.rpc('review_report_verdict', { p_report_id: report.id, p_verdict: isFalse ? 'false' : 'reject', p_review_note: note || null })
+                if (result.error) throw result.error
+              }, isFalse ? 'Segnalazione falsa: −5 punti al segnalante.' : 'Segnalazione rifiutata senza penalità.')
+            }}>Rifiuta segnalazione</button></div>
+          </article>
+        }) : <p>Nessuna segnalazione da decidere.</p>}
+      </section>
+      {pendingAppeals.length > 0 && <section className="simple-card quick-var-queue"><h2>Contestazioni <small>{pendingAppeals.length} in attesa</small></h2>{pendingAppeals.map((appeal) => {
+        const report = reports.find((item) => item.id === appeal.report_id)
+        const involved = ownedIds.includes(appeal.player_id) || ownedIds.includes(report?.reporter_player_id ?? '')
+        return <article className="quick-var-report" key={appeal.id}><strong>{players.find((player) => player.id === appeal.player_id)?.nickname} contesta: {rules.find((rule) => rule.id === report?.rule_id)?.title ?? 'segnalazione'}</strong><p>{appeal.note}</p><label className="var-review-label">Risposta <small>facoltativa</small><input type="text" maxLength={400} value={varReviewNotes[appeal.id] ?? ''} onChange={(event) => setVarReviewNotes((current) => ({ ...current, [appeal.id]: event.target.value }))} /></label>{involved && <p className="quick-var-self">Un amministratore coinvolto non può decidere questa contestazione.</p>}<div className="quick-var-decisions"><button type="button" disabled={busy || involved} onClick={() => void run(async () => { const result = await supabase.rpc('review_report_appeal', { p_appeal_id: appeal.id, p_accept: true, p_review_note: varReviewNotes[appeal.id] || null }); if (result.error) throw result.error }, 'Contestazione accolta; punti corretti.')}>Accogli</button><button type="button" disabled={busy || involved} onClick={() => void run(async () => { const result = await supabase.rpc('review_report_appeal', { p_appeal_id: appeal.id, p_accept: false, p_review_note: varReviewNotes[appeal.id] || null }); if (result.error) throw result.error }, 'Punteggio confermato.')}>Respingi</button></div></article>
+      })}</section>}
+      {otherPending > 0 && <button className="quick-var-other" type="button" onClick={() => setScreen('admin')}>Altre verifiche in Regia <strong>{otherPending}</strong><ChevronRight size={18} /></button>}
+      {reports.some((report) => report.status !== 'pending') && <details className="simple-card quick-var-history"><summary>Segnalazioni già esaminate</summary>{reports.filter((report) => report.status !== 'pending').slice(0, 20).map((report) => <p key={report.id}><strong>{players.find((player) => player.id === report.target_player_id)?.nickname} · {rules.find((rule) => rule.id === report.rule_id)?.title}</strong><br />{report.status === 'approved' ? 'Accettata' : report.status === 'overturned' ? 'Annullata dopo contestazione' : report.rejection_kind === 'false' ? 'Inventata · −5' : 'Rifiutata'}{report.review_note ? ` · ${report.review_note}` : ''}</p>)}</details>}
+    </section>
+  }
+
   function renderAdmin() {
     if (!game) return null
-    const pendingReports = reports.filter((report) => report.status === 'pending')
     const pendingMissions = missions.filter((mission) => mission.status === 'claimed')
     const pendingOutfits = outfitClaims.filter((claim) => claim.status === 'pending')
     return <section className="screen-page admin-page">
-      <span className="eyebrow">CABINA DI REGIA</span><h1>Pannello<br />VAR<span>.</span></h1>
-      <p>Le richieste sono già in coda. Approva solo quando hai verificato l’episodio.</p>
+      <span className="eyebrow">CONFIGURAZIONE DEL GIOCO</span><h1>La Regia<span>.</span></h1>
+      <p>Qui prepari regole, Ruota, missioni e finale. Per le segnalazioni apri le verifiche rapide.</p>
+      <button className="quick-var-other" type="button" onClick={() => setScreen('verifiche')}>Apri verifiche VAR <strong>{reports.filter((report) => report.status === 'pending').length}</strong><ChevronRight size={18} /></button>
       <section className="simple-card">
         <h2>Partita</h2><p>Stato: <strong>{game.practice_mode ? game.state === 'active' ? 'Prova in corso' : 'Prova conclusa' : game.state === 'setup' ? 'In preparazione' : game.state === 'active' ? 'Partita ufficiale in corso' : 'Partita conclusa'}</strong></p>
         {adminRole === 'owner' && game.state === 'setup' && (scores.length > 0 || outfitClaims.length > 0 || missions.length > 0 || reports.length > 0) && <p>Le attività già inserite entreranno nella prova. Quando azzererai la prova, saranno cancellati punti, outfit dichiarati, missioni e segnalazioni; profili e foto resteranno.</p>}
@@ -524,55 +574,6 @@ export default function LiveApp() {
             }, 'Dichiarazione rimandata al giocatore.')}>Rimanda</button></div>
           </article>
         }) : <p>Nessun outfit in attesa.</p>}
-      </section>
-      <section className="simple-card">
-        <h2>Segnalazioni in attesa <small>{pendingReports.length}</small></h2>
-        {pendingReports.length ? pendingReports.map((report) => <article className="admin-report" key={report.id}>
-          <strong>{players.find((p) => p.id === report.target_player_id)?.nickname} · {rules.find((rule) => rule.id === report.rule_id)?.title}</strong>
-          <p>Segnala {players.find((p) => p.id === report.reporter_player_id)?.nickname}{report.note ? `: ${report.note}` : ''}</p>
-          {evidenceUrls[report.id] && <a className="evidence-link" href={evidenceUrls[report.id]} target="_blank" rel="noreferrer">📷 Apri la foto allegata</a>}
-          <label className="var-review-label">Motivo del verdetto <small>Visibile al segnalante; obbligatorio per la penalità −5</small><input type="text" maxLength={400} value={varReviewNotes[report.id] ?? ''} onChange={(event) => setVarReviewNotes((current) => ({ ...current, [report.id]: event.target.value }))} placeholder="Es. episodio già conteggiato" /></label>
-          {ownedIds.includes(report.reporter_player_id) && <p>La tua segnalazione deve essere verificata dall’altro amministratore.</p>}
-          <div className="admin-actions">
-            <button type="button" disabled={busy || ownedIds.includes(report.reporter_player_id)} onClick={() => void run(async () => {
-              const result = await supabase.rpc('review_report_verdict', { p_report_id: report.id, p_verdict: 'approve', p_review_note: varReviewNotes[report.id] || null })
-              if (result.error) throw result.error
-            }, 'Segnalazione approvata.')}>Approva · +3</button>
-            <button type="button" disabled={busy || ownedIds.includes(report.reporter_player_id)} onClick={() => void run(async () => {
-              const result = await supabase.rpc('review_report_verdict', { p_report_id: report.id, p_verdict: 'reject', p_review_note: varReviewNotes[report.id] || null })
-              if (result.error) throw result.error
-            }, 'Segnalazione non confermata.')}>Non confermare</button>
-            <button type="button" disabled={busy || ownedIds.includes(report.reporter_player_id) || (varReviewNotes[report.id] ?? '').trim().length < 5} onClick={() => {
-              if (window.confirm('Sei sicura che la segnalazione sia falsa? Il segnalante perderà 5 punti.')) void run(async () => {
-                const result = await supabase.rpc('review_report_verdict', { p_report_id: report.id, p_verdict: 'false', p_review_note: varReviewNotes[report.id] || null })
-                if (result.error) throw result.error
-              }, 'Segnalazione falsa: -5 punti al segnalante.')
-            }}>Falsa · −5</button>
-          </div>
-        </article>) : <p>Nessuna segnalazione in attesa.</p>}
-        {reportAppeals.some((appeal) => appeal.status === 'pending') && <div className="var-appeal-queue"><h3>Contestazioni in attesa</h3>{reportAppeals.filter((appeal) => appeal.status === 'pending').map((appeal) => {
-          const report = reports.find((item) => item.id === appeal.report_id)
-          return <article className="admin-report" key={appeal.id}>
-            <strong>{players.find((player) => player.id === appeal.player_id)?.nickname} contesta: {rules.find((rule) => rule.id === report?.rule_id)?.title ?? 'segnalazione'}</strong>
-            <p>{appeal.note}</p>
-            <label className="var-review-label">Risposta <small>facoltativa</small><input type="text" maxLength={400} value={varReviewNotes[appeal.id] ?? ''} onChange={(event) => setVarReviewNotes((current) => ({ ...current, [appeal.id]: event.target.value }))} placeholder="Motivo della decisione" /></label>
-            {(ownedIds.includes(appeal.player_id) || ownedIds.includes(report?.reporter_player_id ?? '')) && <p>La contestazione deve essere valutata da un amministratore non coinvolto nell’episodio.</p>}
-            <div className="admin-actions"><button type="button" disabled={busy || ownedIds.includes(appeal.player_id) || ownedIds.includes(report?.reporter_player_id ?? '')} onClick={() => void run(async () => {
-              const result = await supabase.rpc('review_report_appeal', { p_appeal_id: appeal.id, p_accept: true, p_review_note: varReviewNotes[appeal.id] || null })
-              if (result.error) throw result.error
-            }, 'Contestazione accolta. Punti corretti.')}>Accogli e correggi</button><button type="button" disabled={busy || ownedIds.includes(appeal.player_id) || ownedIds.includes(report?.reporter_player_id ?? '')} onClick={() => void run(async () => {
-              const result = await supabase.rpc('review_report_appeal', { p_appeal_id: appeal.id, p_accept: false, p_review_note: varReviewNotes[appeal.id] || null })
-              if (result.error) throw result.error
-            }, 'Punteggio confermato.')}>Conferma punteggio</button></div>
-          </article>
-        })}</div>}
-        {reports.some((report) => report.status !== 'pending') && <details className="rule-editor"><summary>Segnalazioni già esaminate</summary>
-          {reports.filter((report) => report.status !== 'pending').slice(0, 20).map((report) => <article className="admin-report" key={report.id}>
-            <strong>{players.find((player) => player.id === report.target_player_id)?.nickname} · {rules.find((rule) => rule.id === report.rule_id)?.title}</strong>
-            <p>{report.status === 'approved' ? 'Approvata' : report.status === 'overturned' ? 'Annullata dopo contestazione' : report.rejection_kind === 'false' ? 'Falsa · −5' : 'Non confermata'} · Segnala {players.find((player) => player.id === report.reporter_player_id)?.nickname}{report.note ? `: ${report.note}` : ''}{report.review_note ? ` · Motivo VAR: ${report.review_note}` : ''}</p>
-            {evidenceUrls[report.id] && <a className="evidence-link" href={evidenceUrls[report.id]} target="_blank" rel="noreferrer">📷 Rivedi la foto allegata</a>}
-          </article>)}
-        </details>}
       </section>
       <section className="simple-card">
         <h2>Missioni segrete</h2>
@@ -741,7 +742,7 @@ export default function LiveApp() {
         </details>
       </section>
       <section className="simple-card">
-        <h2>Votazioni finali</h2><p>Stato: <strong>{game.voting_state === 'not_started' ? 'Non aperte' : game.voting_state === 'open' ? 'Aperte' : game.voting_state === 'closed' ? 'Chiuse, risultati segreti' : 'Risultati svelati'}</strong></p>
+        <h2>Votazioni finali</h2><p>Stato: <strong>{game.voting_state === 'not_started' ? 'Non aperte' : game.voting_state === 'open' ? 'Aperte' : game.voting_state === 'closed' ? 'Chiuse, risultati segreti' : 'Risultati svelati'}</strong></p><p>Ogni premio aggiunge i punti indicati al vincitore nella classifica. I punti vengono assegnati una sola volta, quando premi <strong>Svela risultati</strong>. In caso di parità, ogni vincitore riceve il bonus.</p>
         <div className="admin-actions">
           {game.voting_state === 'not_started' && <button type="button" disabled={busy || game.state === 'setup'} onClick={() => void run(async () => { const result = await supabase.rpc('open_voting', { p_game_id: game.id }); if (result.error) throw result.error }, 'Votazioni aperte.')}>Apri votazioni</button>}
           {game.voting_state === 'open' && <button type="button" disabled={busy} onClick={() => void run(async () => { const result = await supabase.rpc('close_voting', { p_game_id: game.id }); if (result.error) throw result.error }, 'Votazioni chiuse.')}>Chiudi votazioni</button>}
@@ -758,7 +759,7 @@ export default function LiveApp() {
               }).eq('id', category.id)
               if (result.error) throw result.error
             }, 'Categoria aggiornata.')
-          }}><strong>{category.title}</strong><input name="title" aria-label="Nome premio" defaultValue={category.title} maxLength={100} required /><label>Votati<select name="division" defaultValue={category.division}><option value="adulti">Adulti</option><option value="junior">Junior</option><option value="tutti">Tutti</option></select></label><label>Punti al vincitore<input name="points" type="number" min="0" max="100" defaultValue={category.points_for_winner} required /></label><label className="check-row"><input name="active" type="checkbox" defaultChecked={category.active} />Categoria attiva</label><button className="primary-button" disabled={busy || game.voting_state !== 'not_started'} type="submit">Salva</button></form>)}
+          }}><strong>{category.title}</strong><input name="title" aria-label="Nome premio" defaultValue={category.title} maxLength={100} required /><label>Votati<select name="division" defaultValue={category.division}><option value="adulti">Adulti</option><option value="junior">Junior</option><option value="tutti">Tutti</option></select></label><label>Punti al vincitore<input name="points" type="number" min="1" max="100" defaultValue={category.points_for_winner} required /></label><label className="check-row"><input name="active" type="checkbox" defaultChecked={category.active} />Categoria attiva</label><button className="primary-button" disabled={busy || game.voting_state !== 'not_started'} type="submit">Salva</button></form>)}
           <form className="admin-form vote-editor" onSubmit={(event) => {
             event.preventDefault()
             const form = event.currentTarget
@@ -770,12 +771,13 @@ export default function LiveApp() {
               if (result.error) throw result.error
               form.reset()
             }, 'Categoria aggiunta.')
-          }}><strong>Nuova categoria</strong><input name="title" aria-label="Nuovo premio" placeholder="Nome premio" maxLength={100} required /><select name="division" aria-label="Candidati"><option value="adulti">Adulti</option><option value="junior">Junior</option><option value="tutti">Tutti</option></select><input name="points" type="number" min="0" max="100" defaultValue="0" aria-label="Punti al vincitore" required /><button className="primary-button" disabled={busy || game.voting_state !== 'not_started'} type="submit">Aggiungi premio</button></form>
+          }}><strong>Nuova categoria</strong><input name="title" aria-label="Nuovo premio" placeholder="Nome premio" maxLength={100} required /><select name="division" aria-label="Candidati"><option value="adulti">Adulti</option><option value="junior">Junior</option><option value="tutti">Tutti</option></select><input name="points" type="number" min="1" max="100" defaultValue="10" aria-label="Punti al vincitore" required /><button className="primary-button" disabled={busy || game.voting_state !== 'not_started'} type="submit">Aggiungi premio</button></form>
         </details>
       </section>
       <section className="simple-card">
         <h2>Ruota della Sfortuna</h2>
         <p>{game.wheel_enabled ? 'La Ruota è attiva.' : 'I giocatori vedono l’anteprima. I giri si aprono quando la attivi.'}</p>
+        <ol className="wheel-howto"><li><strong>Attiva la Ruota</strong> quando vuoi aprire il gioco.</li><li><strong>Regala uno o più giri</strong> a un partecipante qui sotto.</li><li><strong>Il giocatore gira dal proprio telefono.</strong> I punti immediati si applicano da soli; una sfida richiede il tuo verdetto dopo che il giocatore la dichiara completata.</li></ol>
         <div className="admin-actions"><button type="button" disabled={busy || (!game.wheel_enabled && (game.state !== 'active' || totalWheelWeight < 1))} onClick={() => void run(async () => {
           const result = await supabase.from('games').update({ wheel_enabled: !game.wheel_enabled }).eq('id', game.id)
           if (result.error) throw result.error
@@ -991,6 +993,7 @@ export default function LiveApp() {
     { id: 'var', label: 'VAR', icon: Flag },
     { id: 'profilo', label: 'Profilo', icon: UserRound },
   ] as const
+  const pendingVarCount = isAdmin ? reports.filter((report) => report.status === 'pending').length : 0
   const board = rankings[division]
   return <div className={`game-shell ${(screen === 'finale' || screen === 'classifica') && tvMode ? 'game-shell--tv' : ''}`}>
     <header className="game-header"><AppMark /><div className="header-actions">{isAdmin && <button className="header-icon" type="button" aria-label="Pannello amministratore" onClick={() => setScreen('admin')}><Crown size={20} /></button>}<button className="header-icon notification-bell" type="button" aria-label={`Notifiche${unreadNotifications ? `, ${unreadNotifications} da leggere` : ''}`} onClick={() => { setNotificationToast(null); setScreen('notifiche') }}><Bell size={20} />{unreadNotifications > 0 && <span className="notification-badge">{unreadNotifications > 99 ? '99+' : unreadNotifications}</span>}</button></div></header>
@@ -1083,6 +1086,7 @@ export default function LiveApp() {
         <button className="text-button" type="button" onClick={() => setScreen('gioca')}>← Torna alla partita</button>
         <span className="eyebrow">IL CASO NON PERDONA</span><h1>Ruota della<br />Sfortuna<span>.</span></h1>
         <p>{game.state === 'setup' ? 'Questa è un’anteprima. La Ruota si può girare solo durante la partita, quando il VAR la attiva e assegna un giro.' : !game.wheel_enabled ? 'La Ruota è temporaneamente chiusa. Il VAR la attiverà a sorpresa.' : totalWheelWeight < 1 ? 'Il VAR sta preparando i risultati della Ruota.' : wheelRemaining < 1 ? 'La Ruota è attiva. Attendi che il VAR ti assegni un giro.' : 'Il risultato è estratto dal server. Buona fortuna!'}</p>
+        <details className="simple-card wheel-help"><summary>Come funziona?</summary><p>Il VAR attiva la Ruota e ti assegna un giro. Premi <strong>Gira la Ruota</strong>: il risultato è casuale e il giro viene consumato. Punti, Jolly, missioni e giri extra si applicano subito. Se esce una sfida, completala e premi <strong>Ho completato la sfida</strong>: i punti arrivano dopo il controllo del VAR.</p></details>
         <div className="wheel-stage">
           <div className="wheel-pointer" aria-hidden="true">▼</div>
           <div className="wheel-disk" style={{ background: wheelSegments.length ? wheelGradient : '#d8c8e7', transform: `rotate(${wheelRotation}deg)` }} aria-hidden="true">
@@ -1123,7 +1127,7 @@ export default function LiveApp() {
       {screen === 'vota' && <section className="screen-page vote-page">
         <button className="text-button" type="button" onClick={() => setScreen('gioca')}>← Torna alla partita</button>
         <span className="eyebrow">IL VERDETTO DEGLI INVITATI</span><h1>Premi<br />speciali<span>.</span></h1>
-        <p>Un voto per categoria. Nessuno può votare se stesso o un profilo junior che gestisce.</p>
+        <p>Un voto per categoria. Nessuno può votare se stesso o un profilo junior che gestisce. Ogni premio aggiunge i punti indicati alla classifica quando il VAR svela i risultati.</p>
         {game.voting_state === 'not_started' && <p className="empty-card">Le votazioni non sono ancora aperte.</p>}
         {game.voting_state === 'closed' && <p className="empty-card">Votazioni chiuse. I risultati restano segreti fino alla rivelazione.</p>}
         {game.voting_state === 'open' && activePlayer?.division === 'junior' && <p className="empty-card">Passa al tuo profilo adulto per votare.</p>}
@@ -1134,7 +1138,7 @@ export default function LiveApp() {
             const result = await supabase.rpc('cast_vote', { p_category_id: category.id, p_voter_player_id: activePlayer.id, p_target_player_id: voteSelections[category.id] })
             if (result.error) throw result.error
           }, 'Voto registrato in modo anonimo.') }}>
-            <h2>{category.title}</h2><p>{category.division === 'junior' ? 'Candidati junior' : 'Candidati adulti'}{category.points_for_winner ? ` · +${category.points_for_winner} punti al vincitore` : ''}</p>
+            <h2>{category.title}</h2><p>{category.division === 'junior' ? 'Candidati junior' : 'Candidati adulti'} · +{category.points_for_winner} punti al vincitore</p>
             {voted ? <strong className="vote-done">✓ Hai votato</strong> : <><select aria-label={`Vota per ${category.title}`} value={voteSelections[category.id] ?? ''} onChange={(event) => setVoteSelections((current) => ({ ...current, [category.id]: event.target.value }))} disabled={activePlayer?.division !== 'adulti'} required><option value="">Scegli un partecipante</option>{candidates.map((player) => <option value={player.id} key={player.id}>{player.nickname} · {player.holiday}</option>)}</select><button className="primary-button" type="submit" disabled={busy || activePlayer?.division !== 'adulti' || !voteSelections[category.id]}>Conferma voto</button></>}
           </form>
         })}
@@ -1142,7 +1146,7 @@ export default function LiveApp() {
           const results = voteResults.filter((result) => result.category_id === category.id).sort((a, b) => b.votes_count - a.votes_count)
           const top = results[0]?.votes_count ?? 0
           const winners = results.filter((result) => result.votes_count === top)
-          return <article className="vote-category" key={category.id}><span className="vote-crown">🏆</span><h2>{category.title}</h2>{results.length ? <><strong>{winners.map((result) => players.find((player) => player.id === result.target_player_id)?.nickname).join(' e ')} · {top} voti</strong><p>{results.filter((result) => result.votes_count < top).map((result) => `${players.find((player) => player.id === result.target_player_id)?.nickname}: ${result.votes_count}`).join(' · ')}</p></> : <p>Nessun voto.</p>}</article>
+          return <article className="vote-category" key={category.id}><span className="vote-crown">🏆</span><h2>{category.title}</h2>{results.length ? <><strong>{winners.map((result) => players.find((player) => player.id === result.target_player_id)?.nickname).join(' e ')} · {top} voti · +{category.points_for_winner} punti ciascuno</strong><p>{results.filter((result) => result.votes_count < top).map((result) => `${players.find((player) => player.id === result.target_player_id)?.nickname}: ${result.votes_count}`).join(' · ')}</p></> : <p>Nessun voto.</p>}</article>
         })}
       </section>}
       {screen === 'finale' && game.presentation_active && <section className="final-page">
@@ -1155,7 +1159,7 @@ export default function LiveApp() {
           const results = voteResults.filter((result) => result.category_id === category.id).sort((a, b) => b.votes_count - a.votes_count)
           const top = results[0]?.votes_count ?? 0
           const winners = results.filter((result) => result.votes_count === top).map((result) => players.find((player) => player.id === result.target_player_id)?.nickname).join(' e ')
-          return <article className="final-row" key={category.id}><strong>{category.title}</strong><span>{winners || 'Nessun voto'}{top ? ` · ${top} voti` : ''}</span></article>
+          return <article className="final-row" key={category.id}><strong>{category.title}</strong><span>{winners || 'Nessun voto'}{top ? ` · ${top} voti · +${category.points_for_winner} pt` : ''}</span></article>
         })}</div>}
         {finalStage === 4 && <div className="final-stage"><span className="final-emoji">🥇</span><h1>Il podio<br /><em>finale.</em></h1><h2>Adulti</h2>{rankings.adulti.slice(0, 3).map((player, index) => <article className={`final-row podium-row podium-${index + 1}`} key={player.id}><strong>{['🥇','🥈','🥉'][index]} {player.nickname}</strong><span>{rankings.totals.get(player.id) ?? 0} pt</span></article>)}<h2>Junior</h2>{rankings.junior.slice(0, 3).map((player, index) => <article className={`final-row podium-row podium-${index + 1}`} key={player.id}><strong>{['🥇','🥈','🥉'][index]} {player.nickname}</strong><span>{rankings.totals.get(player.id) ?? 0} pt</span></article>)}</div>}
         {finalStage === 5 && <div className="final-stage champion-stage"><div className="confetti" aria-hidden="true">{Array.from({ length: 28 }, (_, index) => <i key={index} style={{ left: `${(index * 37) % 100}%`, animationDelay: `${(index % 9) * .17}s`, background: ['#ffdf46','#ed3b96','#ff8b38','#8f60e7'][index % 4] }} />)}</div><span className="final-emoji">👑</span><h1>Il vincitore<br />è <em>{rankings.adulti[0]?.nickname ?? 'la festa'}!</em></h1>{rankings.adulti[0] && <><Avatar player={rankings.adulti[0]} photo={photos[rankings.adulti[0].id]} /><p>{rankings.adulti[0].holiday} · {rankings.totals.get(rankings.adulti[0].id) ?? 0} punti</p></>}<small>FantaVigilia · Tutte le feste tranne Natale</small></div>}
@@ -1184,7 +1188,7 @@ export default function LiveApp() {
             const result = await supabase.from('notifications').update({ read_at: new Date().toISOString() }).eq('id', item.id)
             if (result.error) throw result.error
           }
-          setScreen(item.screen)
+          setScreen(item.screen === 'admin' && isAdmin ? 'verifiche' : item.screen)
           window.scrollTo({ top: 0, behavior: 'smooth' })
         })}><span className="notification-emoji">{notificationEmoji(item.kind)}</span><span className="notification-copy"><small>{new Date(item.created_at).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</small><strong>{item.message}</strong></span><ChevronRight size={17} /></button>) : <p className="empty-card">Nessuna notifica per ora. La festa deve ancora scaldarsi.</p>}</div>
       </section>}
@@ -1242,9 +1246,13 @@ export default function LiveApp() {
           </article>
         })}</section>}
       </section>}
+      {screen === 'verifiche' && isAdmin && renderQuickVar()}
       {screen === 'admin' && isAdmin && renderAdmin()}
     </main>
-    <nav className="bottom-nav" aria-label="Navigazione principale">{nav.map(({ id, label, icon: Icon }) => <button key={id} type="button" className={screen === id ? 'selected' : ''} onClick={() => { if (tvMode) void toggleTvMode(); setScreen(id); window.scrollTo({ top: 0, behavior: 'smooth' }) }}><Icon size={21} /><span>{label}</span></button>)}</nav>
+    <nav className="bottom-nav" aria-label="Navigazione principale">{nav.map(({ id, label, icon: Icon }) => {
+      const destination: Screen = id === 'var' && isAdmin ? 'verifiche' : id
+      return <button key={id} type="button" className={`${screen === destination || (id === 'var' && screen === 'var') ? 'selected' : ''} ${id === 'var' ? 'var-nav-button' : ''}`} aria-label={id === 'var' && isAdmin ? `VAR, ${pendingVarCount} segnalazioni in attesa` : label} onClick={() => { if (tvMode) void toggleTvMode(); setScreen(destination); window.scrollTo({ top: 0, behavior: 'smooth' }) }}><Icon size={21} />{id === 'var' && isAdmin && pendingVarCount > 0 && <span className="var-nav-badge" aria-hidden="true">{pendingVarCount > 9 ? '9+' : pendingVarCount}</span>}<span>{label}</span></button>
+    })}</nav>
     <span className="floating-spark" aria-hidden="true"><Sparkles size={16} /></span>
   </div>
 }
