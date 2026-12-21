@@ -8,7 +8,8 @@ type Screen = 'gioca' | 'classifica' | 'feed' | 'notifiche' | 'var' | 'profilo' 
 type Division = 'adulti' | 'junior'
 type Player = { id: string; game_id: string; nickname: string; holiday: string; division: Division; photo_path: string | null }
 type Rule = { id: string; game_id: string; category: string; title: string; points: number; once_per_player: boolean; min_interval_seconds: number; applies_to: Division | 'tutti'; active: boolean; jolly_cancellable: boolean }
-type Report = { id: string; reporter_player_id: string; target_player_id: string; rule_id: string; note: string | null; evidence_path: string | null; status: string; created_at: string }
+type Report = { id: string; reporter_player_id: string; target_player_id: string; rule_id: string; note: string | null; review_note: string | null; rejection_kind: string | null; evidence_path: string | null; status: string; created_at: string }
+type ReportAppeal = { id: string; report_id: string; player_id: string; note: string; status: 'pending' | 'accepted' | 'upheld'; review_note: string | null; created_at: string }
 type Score = { id: string; player_id: string; delta: number; source_type: string; source_id: string; reversal_of: string | null; visibility: 'public' | 'hidden'; jolly_cancellable: boolean; created_at: string }
 type Joker = { id: string; player_id: string; status: string }
 type Feed = { id: string; kind: string; message: string; created_at: string }
@@ -18,7 +19,7 @@ type MissionTemplate = { id: string; title: string; points: number; division: Di
 type Game = { id: string; title: string; state: 'setup' | 'active' | 'finished'; practice_mode: boolean; official_started_at: string | null; jolly_expires_at: string | null; leaderboard_hidden: boolean; wheel_enabled: boolean; voting_state: 'not_started' | 'open' | 'closed' | 'revealed'; secrets_revealed: boolean; presentation_active: boolean }
 type WheelOutcome = { id: string; title: string; action: string; points: number; weight: number; active: boolean }
 type WheelCredit = { player_id: string; remaining: number }
-type WheelSpin = { id: string; player_id: string; outcome_id: string; title: string; action: string; points: number; status: string; created_at: string }
+type WheelSpin = { id: string; player_id: string; outcome_id: string; title: string; action: string; points: number; status: string; claim_note: string | null; created_at: string }
 type FlashChallenge = { id: string; title: string; description: string; duration_seconds: number; points: number; max_winners: number; group_mode: boolean; status: string; starts_at: string | null; ends_at: string | null }
 type FlashClaim = { id: string; challenge_id: string; captain_player_id: string; note: string | null; status: string; created_at: string }
 type FlashMember = { claim_id: string; challenge_id: string; player_id: string }
@@ -66,6 +67,9 @@ export default function LiveApp() {
   const [activeId, setActiveId] = useState('')
   const [rules, setRules] = useState<Rule[]>([])
   const [reports, setReports] = useState<Report[]>([])
+  const [reportAppeals, setReportAppeals] = useState<ReportAppeal[]>([])
+  const [varReviewNotes, setVarReviewNotes] = useState<Record<string, string>>({})
+  const [appealNotes, setAppealNotes] = useState<Record<string, string>>({})
   const [outfitClaims, setOutfitClaims] = useState<OutfitClaim[]>([])
   const [outfitSelection, setOutfitSelection] = useState<string[]>([])
   const [outfitReviewSelections, setOutfitReviewSelections] = useState<Record<string, string[]>>({})
@@ -81,8 +85,10 @@ export default function LiveApp() {
   const [wheelCredits, setWheelCredits] = useState<WheelCredit[]>([])
   const [wheelSpins, setWheelSpins] = useState<WheelSpin[]>([])
   const [wheelTarget, setWheelTarget] = useState('')
+  const [wheelGrantCount, setWheelGrantCount] = useState('1')
   const [wheelRotation, setWheelRotation] = useState(0)
   const [wheelSpinning, setWheelSpinning] = useState(false)
+  const [spinningSpinId, setSpinningSpinId] = useState<string | null>(null)
   const [wheelResult, setWheelResult] = useState<WheelSpin | null>(null)
   const [wheelSound, setWheelSound] = useState(false)
   const [flashChallenges, setFlashChallenges] = useState<FlashChallenge[]>([])
@@ -143,10 +149,11 @@ export default function LiveApp() {
     const allPlayers = playerResult.data as Player[]
     const currentGameId = allPlayers.find((p) => ids.includes(p.id))?.game_id
     if (!currentGameId) { setLoading(false); return }
-    const [gameResult, rulesResult, reportsResult, scoresResult, jokersResult, feedResult, missionsResult, missionTemplatesResult, adminResult, wheelOutcomesResult, wheelCreditsResult, wheelSpinsResult, flashChallengesResult, flashClaimsResult, flashMembersResult, voteCategoriesResult, myVotesResult, secretRulesResult, secretAwardsResult, outfitClaimsResult, notificationsResult] = await Promise.all([
+    const [gameResult, rulesResult, reportsResult, reportAppealsResult, scoresResult, jokersResult, feedResult, missionsResult, missionTemplatesResult, adminResult, wheelOutcomesResult, wheelCreditsResult, wheelSpinsResult, flashChallengesResult, flashClaimsResult, flashMembersResult, voteCategoriesResult, myVotesResult, secretRulesResult, secretAwardsResult, outfitClaimsResult, notificationsResult] = await Promise.all([
       supabase.from('games').select('id,title,state,practice_mode,official_started_at,jolly_expires_at,leaderboard_hidden,wheel_enabled,voting_state,secrets_revealed,presentation_active').eq('id', currentGameId).single(),
       supabase.from('rules').select('id,game_id,category,title,points,once_per_player,min_interval_seconds,applies_to,active,jolly_cancellable').eq('game_id', currentGameId).order('category').order('title'),
-      supabase.from('reports').select('id,reporter_player_id,target_player_id,rule_id,note,evidence_path,status,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }),
+      supabase.from('reports').select('id,reporter_player_id,target_player_id,rule_id,note,review_note,rejection_kind,evidence_path,status,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }),
+      supabase.from('report_appeals').select('id,report_id,player_id,note,status,review_note,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }),
       supabase.from('score_entries').select('id,player_id,delta,source_type,source_id,reversal_of,visibility,jolly_cancellable,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }),
       supabase.from('jokers').select('id,player_id,status').eq('game_id', currentGameId),
       supabase.from('feed_events').select('id,kind,message,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }).limit(80),
@@ -155,7 +162,7 @@ export default function LiveApp() {
       supabase.from('admin_memberships').select('role').eq('game_id', currentGameId).maybeSingle(),
       supabase.from('wheel_outcomes').select('id,title,action,points,weight,active').eq('game_id', currentGameId).order('created_at'),
       supabase.from('wheel_credits').select('player_id,remaining').eq('game_id', currentGameId),
-      supabase.from('wheel_spins').select('id,player_id,outcome_id,title,action,points,status,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }).limit(50),
+      supabase.from('wheel_spins').select('id,player_id,outcome_id,title,action,points,status,claim_note,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }).limit(500),
       supabase.from('flash_challenges').select('id,title,description,duration_seconds,points,max_winners,group_mode,status,starts_at,ends_at').eq('game_id', currentGameId).order('created_at', { ascending: false }),
       supabase.from('flash_claims').select('id,challenge_id,captain_player_id,note,status,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }),
       supabase.from('flash_claim_members').select('claim_id,challenge_id,player_id').eq('game_id', currentGameId),
@@ -166,7 +173,7 @@ export default function LiveApp() {
       supabase.from('outfit_claims').select('id,player_id,declared_rule_ids,approved_rule_ids,status').eq('game_id', currentGameId),
       supabase.from('notifications').select('id,kind,message,screen,read_at,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }).limit(100),
     ])
-    for (const result of [gameResult, rulesResult, reportsResult, scoresResult, jokersResult, feedResult, missionsResult, missionTemplatesResult, adminResult, wheelOutcomesResult, wheelCreditsResult, wheelSpinsResult, flashChallengesResult, flashClaimsResult, flashMembersResult, voteCategoriesResult, myVotesResult, secretRulesResult, secretAwardsResult, outfitClaimsResult, notificationsResult]) {
+    for (const result of [gameResult, rulesResult, reportsResult, reportAppealsResult, scoresResult, jokersResult, feedResult, missionsResult, missionTemplatesResult, adminResult, wheelOutcomesResult, wheelCreditsResult, wheelSpinsResult, flashChallengesResult, flashClaimsResult, flashMembersResult, voteCategoriesResult, myVotesResult, secretRulesResult, secretAwardsResult, outfitClaimsResult, notificationsResult]) {
       if (result.error) throw result.error
     }
     const gameData = gameResult.data as Game
@@ -175,6 +182,7 @@ export default function LiveApp() {
     setActiveId((previous) => ids.includes(previous) ? previous : ids[0])
     setRules(rulesResult.data as Rule[])
     setReports(reportsResult.data as Report[])
+    setReportAppeals(reportAppealsResult.data as ReportAppeal[])
     setOutfitClaims(outfitClaimsResult.data as OutfitClaim[])
     if (adminResult.data) {
       const withPhotos = (reportsResult.data as Report[]).filter((report) => report.evidence_path).slice(0, 40)
@@ -258,7 +266,7 @@ export default function LiveApp() {
   useEffect(() => {
     if (!gameId || !isConfigured) return
     const channel = supabase.channel(`game-${gameId}`)
-    for (const table of ['games', 'players', 'rules', 'reports', 'outfit_claims', 'score_entries', 'jokers', 'feed_events', 'notifications', 'mission_assignments', 'mission_templates', 'wheel_outcomes', 'wheel_credits', 'wheel_spins', 'flash_challenges', 'flash_claims', 'flash_claim_members', 'vote_categories', 'secret_rules', 'secret_awards']) {
+    for (const table of ['games', 'players', 'rules', 'reports', 'report_appeals', 'outfit_claims', 'score_entries', 'jokers', 'feed_events', 'notifications', 'mission_assignments', 'mission_templates', 'wheel_outcomes', 'wheel_credits', 'wheel_spins', 'flash_challenges', 'flash_claims', 'flash_claim_members', 'vote_categories', 'secret_rules', 'secret_awards']) {
       channel.on('postgres_changes', { event: '*', schema: 'public', table, filter: `${table === 'games' ? 'id' : 'game_id'}=eq.${gameId}` }, () => refresh().catch(() => undefined))
     }
     channel.subscribe()
@@ -306,7 +314,7 @@ export default function LiveApp() {
   const scoreDescription = (entry: Score) => entry.source_type === 'report'
     ? rules.find((rule) => rule.id === reports.find((report) => report.id === entry.source_id)?.rule_id)?.title ?? 'Segnalazione VAR'
     : entry.source_type === 'wheel' ? wheelSpins.find((spin) => spin.id === entry.source_id)?.title ?? 'Ruota della Sfortuna'
-      : entry.source_type === 'outfit' ? 'Outfit' : entry.source_type === 'manual' ? 'Correzione VAR' : 'Malus ' + entry.source_type
+      : entry.source_type === 'outfit' ? 'Outfit' : entry.source_type === 'appeal' ? 'Contestazione VAR' : entry.source_type === 'manual' ? 'Correzione VAR' : 'Malus ' + entry.source_type
   const target = players.find((p) => p.id === targetId)
   const selectedRule = rules.find((rule) => rule.id === ruleId)
   const reportRules = rules.filter((rule) => rule.active)
@@ -319,6 +327,8 @@ export default function LiveApp() {
   })
   const wheelGradient = `conic-gradient(${wheelSegments.map((segment) => `${segment.color} ${segment.start}deg ${segment.end}deg`).join(',')})`
   const wheelRemaining = wheelCredits.find((credit) => credit.player_id === activeId)?.remaining ?? 0
+  const displayedWheelResult = wheelResult && (wheelSpins.find((spin) => spin.id === wheelResult.id) ?? wheelResult)
+  const visibleWheelSpins = wheelSpins.filter((spin) => !(wheelSpinning && spin.id === spinningSpinId))
   const activeFlashes = flashChallenges.filter((challenge) => challenge.status === 'active' && challenge.ends_at && new Date(challenge.ends_at).getTime() > clockNow)
   const selectedFlash = activeFlashes.find((challenge) => challenge.id === selectedFlashId) ?? activeFlashes[0]
   const flashSecondsLeft = (challenge: FlashChallenge) => Math.max(0, Math.ceil((new Date(challenge.ends_at ?? 0).getTime() - clockNow) / 1000))
@@ -372,15 +382,16 @@ export default function LiveApp() {
     try {
       const result = await supabase.rpc('spin_wheel', { p_player_id: activePlayer.id })
       if (result.error) throw result.error
-      const spinResult = await supabase.from('wheel_spins').select('id,player_id,outcome_id,title,action,points,status,created_at').eq('id', result.data as string).single()
+      setSpinningSpinId(result.data as string)
+      const spinResult = await supabase.from('wheel_spins').select('id,player_id,outcome_id,title,action,points,status,claim_note,created_at').eq('id', result.data as string).single()
       if (spinResult.error) throw spinResult.error
       const spin = spinResult.data as WheelSpin
       const segment = wheelSegments.find((item) => item.id === spin.outcome_id)
       const center = segment ? (segment.start + segment.end) / 2 : 0
       setWheelRotation((previous) => previous + 2160 + ((360 - ((previous + center) % 360)) % 360))
       await refresh()
-      window.setTimeout(() => { setWheelSpinning(false); setWheelResult(spin); wheelChime(740) }, 4400)
-    } catch (err) { setError(messageFrom(err)); setWheelSpinning(false) }
+      window.setTimeout(() => { setWheelSpinning(false); setSpinningSpinId(null); setWheelResult(spin); wheelChime(740) }, 4400)
+    } catch (err) { setError(messageFrom(err)); setWheelSpinning(false); setSpinningSpinId(null) }
     finally { setBusy(false) }
   }
 
@@ -514,21 +525,45 @@ export default function LiveApp() {
           <strong>{players.find((p) => p.id === report.target_player_id)?.nickname} · {rules.find((rule) => rule.id === report.rule_id)?.title}</strong>
           <p>Segnala {players.find((p) => p.id === report.reporter_player_id)?.nickname}{report.note ? `: ${report.note}` : ''}</p>
           {evidenceUrls[report.id] && <a className="evidence-link" href={evidenceUrls[report.id]} target="_blank" rel="noreferrer">📷 Apri la foto allegata</a>}
+          <label className="var-review-label">Motivo del verdetto <small>Visibile al segnalante; obbligatorio per la penalità −5</small><input type="text" maxLength={400} value={varReviewNotes[report.id] ?? ''} onChange={(event) => setVarReviewNotes((current) => ({ ...current, [report.id]: event.target.value }))} placeholder="Es. episodio già conteggiato" /></label>
+          {ownedIds.includes(report.reporter_player_id) && <p>La tua segnalazione deve essere verificata dall’altro amministratore.</p>}
           <div className="admin-actions">
-            <button type="button" disabled={busy} onClick={() => void run(async () => {
-              const result = await supabase.rpc('review_report', { p_report_id: report.id, p_approve: true })
+            <button type="button" disabled={busy || ownedIds.includes(report.reporter_player_id)} onClick={() => void run(async () => {
+              const result = await supabase.rpc('review_report_verdict', { p_report_id: report.id, p_verdict: 'approve', p_review_note: varReviewNotes[report.id] || null })
               if (result.error) throw result.error
-            }, 'Segnalazione approvata.')}>Approva</button>
-            <button type="button" disabled={busy} onClick={() => void run(async () => {
-              const result = await supabase.rpc('review_report', { p_report_id: report.id, p_approve: false })
+            }, 'Segnalazione approvata.')}>Approva · +3</button>
+            <button type="button" disabled={busy || ownedIds.includes(report.reporter_player_id)} onClick={() => void run(async () => {
+              const result = await supabase.rpc('review_report_verdict', { p_report_id: report.id, p_verdict: 'reject', p_review_note: varReviewNotes[report.id] || null })
               if (result.error) throw result.error
-            }, 'Segnalazione rifiutata.')}>Rifiuta</button>
+            }, 'Segnalazione non confermata.')}>Non confermare</button>
+            <button type="button" disabled={busy || ownedIds.includes(report.reporter_player_id) || (varReviewNotes[report.id] ?? '').trim().length < 5} onClick={() => {
+              if (window.confirm('Sei sicura che la segnalazione sia falsa? Il segnalante perderà 5 punti.')) void run(async () => {
+                const result = await supabase.rpc('review_report_verdict', { p_report_id: report.id, p_verdict: 'false', p_review_note: varReviewNotes[report.id] || null })
+                if (result.error) throw result.error
+              }, 'Segnalazione falsa: -5 punti al segnalante.')
+            }}>Falsa · −5</button>
           </div>
         </article>) : <p>Nessuna segnalazione in attesa.</p>}
+        {reportAppeals.some((appeal) => appeal.status === 'pending') && <div className="var-appeal-queue"><h3>Contestazioni in attesa</h3>{reportAppeals.filter((appeal) => appeal.status === 'pending').map((appeal) => {
+          const report = reports.find((item) => item.id === appeal.report_id)
+          return <article className="admin-report" key={appeal.id}>
+            <strong>{players.find((player) => player.id === appeal.player_id)?.nickname} contesta: {rules.find((rule) => rule.id === report?.rule_id)?.title ?? 'segnalazione'}</strong>
+            <p>{appeal.note}</p>
+            <label className="var-review-label">Risposta <small>facoltativa</small><input type="text" maxLength={400} value={varReviewNotes[appeal.id] ?? ''} onChange={(event) => setVarReviewNotes((current) => ({ ...current, [appeal.id]: event.target.value }))} placeholder="Motivo della decisione" /></label>
+            {(ownedIds.includes(appeal.player_id) || ownedIds.includes(report?.reporter_player_id ?? '')) && <p>La contestazione deve essere valutata da un amministratore non coinvolto nell’episodio.</p>}
+            <div className="admin-actions"><button type="button" disabled={busy || ownedIds.includes(appeal.player_id) || ownedIds.includes(report?.reporter_player_id ?? '')} onClick={() => void run(async () => {
+              const result = await supabase.rpc('review_report_appeal', { p_appeal_id: appeal.id, p_accept: true, p_review_note: varReviewNotes[appeal.id] || null })
+              if (result.error) throw result.error
+            }, 'Contestazione accolta. Punti corretti.')}>Accogli e correggi</button><button type="button" disabled={busy || ownedIds.includes(appeal.player_id) || ownedIds.includes(report?.reporter_player_id ?? '')} onClick={() => void run(async () => {
+              const result = await supabase.rpc('review_report_appeal', { p_appeal_id: appeal.id, p_accept: false, p_review_note: varReviewNotes[appeal.id] || null })
+              if (result.error) throw result.error
+            }, 'Punteggio confermato.')}>Conferma punteggio</button></div>
+          </article>
+        })}</div>}
         {reports.some((report) => report.status !== 'pending') && <details className="rule-editor"><summary>Segnalazioni già esaminate</summary>
           {reports.filter((report) => report.status !== 'pending').slice(0, 20).map((report) => <article className="admin-report" key={report.id}>
             <strong>{players.find((player) => player.id === report.target_player_id)?.nickname} · {rules.find((rule) => rule.id === report.rule_id)?.title}</strong>
-            <p>{report.status === 'approved' ? 'Approvata' : 'Rifiutata'} · Segnala {players.find((player) => player.id === report.reporter_player_id)?.nickname}{report.note ? `: ${report.note}` : ''}</p>
+            <p>{report.status === 'approved' ? 'Approvata' : report.status === 'overturned' ? 'Annullata dopo contestazione' : report.rejection_kind === 'false' ? 'Falsa · −5' : 'Non confermata'} · Segnala {players.find((player) => player.id === report.reporter_player_id)?.nickname}{report.note ? `: ${report.note}` : ''}{report.review_note ? ` · Motivo VAR: ${report.review_note}` : ''}</p>
             {evidenceUrls[report.id] && <a className="evidence-link" href={evidenceUrls[report.id]} target="_blank" rel="noreferrer">📷 Rivedi la foto allegata</a>}
           </article>)}
         </details>}
@@ -733,25 +768,29 @@ export default function LiveApp() {
       </section>
       <section className="simple-card">
         <h2>Ruota della Sfortuna</h2>
-        <p>{game.wheel_enabled ? 'La Ruota è attiva.' : 'La Ruota è nascosta ai giocatori.'}</p>
-        <div className="admin-actions"><button type="button" disabled={busy} onClick={() => void run(async () => {
+        <p>{game.wheel_enabled ? 'La Ruota è attiva.' : 'I giocatori vedono l’anteprima. I giri si aprono quando la attivi.'}</p>
+        <div className="admin-actions"><button type="button" disabled={busy || (!game.wheel_enabled && (game.state !== 'active' || totalWheelWeight < 1))} onClick={() => void run(async () => {
           const result = await supabase.from('games').update({ wheel_enabled: !game.wheel_enabled }).eq('id', game.id)
           if (result.error) throw result.error
         })}>{game.wheel_enabled ? 'Disattiva Ruota' : 'Attiva Ruota'}</button></div>
+        {totalWheelWeight < 1 && <p>Attiva almeno un risultato per aprire la Ruota.</p>}
         <form className="admin-form" onSubmit={(event) => { event.preventDefault(); void run(async () => {
-          const result = await supabase.rpc('grant_wheel_spins', { p_player_id: wheelTarget, p_count: 1 })
+          const result = await supabase.rpc('grant_wheel_spins', { p_player_id: wheelTarget, p_count: Number(wheelGrantCount) })
           if (result.error) throw result.error
-          setWheelTarget('')
-        }, 'Giro assegnato.') }}>
+          setWheelTarget(''); setWheelGrantCount('1')
+        }, 'Giri assegnati.') }}>
           <select aria-label="Destinatario del giro" value={wheelTarget} onChange={(event) => setWheelTarget(event.target.value)} required><option value="">Scegli partecipante</option>{players.map((player) => <option key={player.id} value={player.id}>{player.nickname}</option>)}</select>
-          <button className="primary-button" disabled={busy} type="submit">Regala un giro</button>
+          <label>Numero di giri<input type="number" min="1" max="10" value={wheelGrantCount} onChange={(event) => setWheelGrantCount(event.target.value)} required /></label>
+          <button className="primary-button" disabled={busy} type="submit">Regala {Number(wheelGrantCount) === 1 ? 'un giro' : `${wheelGrantCount} giri`}</button>
         </form>
         {wheelSpins.filter((spin) => spin.status === 'pending').map((spin) => <article className="admin-report" key={spin.id}>
           <strong>{players.find((player) => player.id === spin.player_id)?.nickname} · {spin.title}</strong>
-          <div className="admin-actions"><button type="button" disabled={busy} onClick={() => void run(async () => {
+          {spin.claim_note && <p>Come è stata completata: {spin.claim_note}</p>}
+          {ownedIds.includes(spin.player_id) && <p>La tua sfida deve essere verificata dall’altro amministratore.</p>}
+          <div className="admin-actions"><button type="button" disabled={busy || ownedIds.includes(spin.player_id)} onClick={() => void run(async () => {
             const result = await supabase.rpc('review_wheel_challenge', { p_spin_id: spin.id, p_approve: true })
             if (result.error) throw result.error
-          }, 'Sfida della Ruota approvata.')}>Approva</button><button type="button" disabled={busy} onClick={() => void run(async () => {
+          }, 'Sfida della Ruota approvata.')}>Approva</button><button type="button" disabled={busy || ownedIds.includes(spin.player_id)} onClick={() => void run(async () => {
             const result = await supabase.rpc('review_wheel_challenge', { p_spin_id: spin.id, p_approve: false })
             if (result.error) throw result.error
           }, 'Sfida della Ruota rifiutata.')}>Rifiuta</button></div>
@@ -767,7 +806,7 @@ export default function LiveApp() {
               }).eq('id', outcome.id)
               if (result.error) throw result.error
             }, 'Risultato aggiornato.')
-          }}><strong>{outcome.title}</strong><input name="title" aria-label="Risultato" defaultValue={outcome.title} maxLength={100} required /><label>Peso probabilità<input name="weight" type="number" min="1" max="100" defaultValue={outcome.weight} required /></label><label>Punti<input name="points" type="number" min="-100" max="100" defaultValue={outcome.points} required /></label><label className="check-row"><input name="active" type="checkbox" defaultChecked={outcome.active} />Attivo</label><div className="admin-actions"><button type="submit" disabled={busy}>Salva risultato</button><button type="button" disabled={busy} onClick={() => {
+          }}><strong>{outcome.title} · {outcome.active && totalWheelWeight ? Math.round(outcome.weight / totalWheelWeight * 100) : 0}%</strong><input name="title" aria-label="Risultato" defaultValue={outcome.title} maxLength={100} required /><label>Peso probabilità<input name="weight" type="number" min="1" max="100" defaultValue={outcome.weight} required /></label><label>Punti<input name="points" type="number" min="-100" max="100" defaultValue={outcome.points} required /></label><label className="check-row"><input name="active" type="checkbox" defaultChecked={outcome.active} />Attivo</label><div className="admin-actions"><button type="submit" disabled={busy}>Salva risultato</button><button type="button" disabled={busy} onClick={() => {
             if (window.confirm(`Eliminare “${outcome.title}”?`)) void run(async () => {
               const result = await supabase.from('wheel_outcomes').delete().eq('id', outcome.id)
               if (result.error) throw result.error
@@ -807,7 +846,7 @@ export default function LiveApp() {
         <div className="score-history">{scores.slice(0, 60).map((entry) => <div key={entry.id}>
           <span>{new Date(entry.created_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}</span>
           <strong>{players.find((player) => player.id === entry.player_id)?.nickname ?? 'Partecipante'}</strong>
-          <small>{entry.reversal_of ? 'Jolly' : entry.source_type === 'outfit' ? 'Outfit' : entry.source_type === 'report' ? 'VAR' : entry.source_type === 'mission' ? 'Missione' : entry.source_type === 'wheel' ? 'Ruota' : entry.source_type === 'flash' ? 'Lampo' : entry.source_type === 'secret' ? 'Segreto' : 'Manuale'}</small>
+          <small>{entry.source_type === 'appeal' ? 'Contestazione VAR' : entry.reversal_of ? 'Jolly' : entry.source_type === 'outfit' ? 'Outfit' : entry.source_type === 'report' ? 'VAR' : entry.source_type === 'mission' ? 'Missione' : entry.source_type === 'wheel' ? 'Ruota' : entry.source_type === 'flash' ? 'Lampo' : entry.source_type === 'secret' ? 'Segreto' : 'Manuale'}</small>
           <b className={entry.delta > 0 ? 'positive' : 'negative'}>{pointsText(entry.delta)}</b>
         </div>)}</div>
         {!scores.length && <p>Nessun punto assegnato.</p>}
@@ -952,7 +991,7 @@ export default function LiveApp() {
       {error && <p className="form-error" role="alert">{error}</p>}
       {notice && <p className="form-notice" role="status">{notice}</p>}
       {game.practice_mode && <div className="practice-banner" role="status">🧪 MODALITÀ PROVA · I punti saranno azzerati prima della partita ufficiale</div>}
-      {notificationToast && <button className="notification-toast" type="button" onClick={() => { setNotificationToast(null); setScreen('notifiche') }}><span>{notificationEmoji(notificationToast.kind)}</span><strong>{notificationToast.message}</strong><ChevronRight size={18} /></button>}
+      {notificationToast && !(screen === 'ruota' && notificationToast.kind === 'wheel') && <button className="notification-toast" type="button" onClick={() => { setNotificationToast(null); setScreen('notifiche') }}><span>{notificationEmoji(notificationToast.kind)}</span><strong>{notificationToast.message}</strong><ChevronRight size={18} /></button>}
       {screen === 'gioca' && activePlayer && <>
         <section className="party-hero"><span className="hero-kicker"><span className="hero-dot" /> 24 DICEMBRE · {game.practice_mode ? 'PROVA GENERALE' : game.state === 'active' ? 'PARTITA IN CORSO' : game.state === 'setup' ? 'IN ATTESA DEL VIA' : 'PARTITA CONCLUSA'}</span><h1>Tutte le feste.<br /><em>Tranne una.</em></h1><p>La serata in cui ogni festività ha qualcosa da dimostrare.</p><span className="hero-spark hero-spark-a" aria-hidden="true">✳</span></section>
         {activeFlashes.length > 0 && <button className="flash-alert" type="button" onClick={() => setScreen('lampo')}><span>⚡</span><div><strong>Bonus Lampo attivo!</strong><small>{activeFlashes[0].title} · {flashTimeText(activeFlashes[0])}</small></div><ChevronRight size={20} /></button>}
@@ -974,7 +1013,7 @@ export default function LiveApp() {
               }, 'Missione inviata al VAR.')
             }}><label>Come ci sei riuscito? <small>Facoltativo, lo legge il VAR.</small><textarea name="note" maxLength={1000} rows={2} placeholder="Racconta in breve l’episodio" /></label><button className="mission-claim" type="submit" disabled={busy}>Ho completato la missione</button></form>}</div><strong>+{mission.points}</strong></article>) : <p className="empty-card">Le missioni segrete arriveranno prima della partita.</p>}</div>
         <div className="action-grid"><article className="action-card jolly"><Ticket size={26} /><span className="eyebrow">SALVACONDOTTO</span><h3>Il tuo Jolly</h3><p>{jollyExpired ? 'Scaduto.' : availableJokers.length ? `${availableJokers.length} disponibile${availableJokers.length > 1 ? 'i' : ''}. Annulla un malus.` : 'Già utilizzato.'}{game.jolly_expires_at && !jollyExpired ? ` Scade il ${new Date(game.jolly_expires_at).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}.` : ''}</p><span>{jollyExpired ? 'SCADUTO' : availableJokers.length ? 'PRONTO' : 'CONSUMATO'}</span></article><button className="action-card call-var" type="button" onClick={() => setScreen('var')}><Flag size={26} /><span className="eyebrow">HAI VISTO QUALCOSA?</span><h3>Chiama il VAR</h3><p>Infama un invitato con stile.</p><span>SEGNALA <ChevronRight size={15} /></span></button></div>
-        <button className="wheel-launch" type="button" onClick={() => { setWheelResult(null); setScreen('ruota') }}><span>🎰</span><div><strong>Ruota della Sfortuna</strong><small>{!game.wheel_enabled ? 'Anteprima · Il VAR la attiverà a sorpresa' : wheelRemaining ? `${wheelRemaining} giro/i disponibili` : 'Attiva · In attesa di un giro dal VAR'}</small></div><ChevronRight size={20} /></button>
+        <button className="wheel-launch" type="button" onClick={() => { setWheelResult(null); setScreen('ruota'); window.scrollTo({ top: 0, behavior: 'instant' }) }}><span>🎰</span><div><strong>Ruota della Sfortuna</strong><small>{!game.wheel_enabled ? 'Anteprima · Il VAR la attiverà a sorpresa' : wheelRemaining ? `${wheelRemaining} giro/i disponibili` : 'Attiva · In attesa di un giro dal VAR'}</small></div><ChevronRight size={20} /></button>
         {availableJokers.length > 0 && cancellableMalus.length > 0 && <section className="simple-card"><h2>Usa un Jolly</h2><p>Scegli il malus da annullare. L’azione è definitiva.{jollyExpired ? ' Il Jolly è scaduto.' : ''}</p>{cancellableMalus.map((entry) => <button className="list-action" type="button" key={entry.id} disabled={busy || game.state !== 'active' || jollyExpired} onClick={() => { if (window.confirm(`Annullare “${scoreDescription(entry)}” (${entry.delta} punti)?`)) void run(async () => { const result = await supabase.rpc('use_jolly', { p_score_entry_id: entry.id }); if (result.error) throw result.error }, 'Jolly giocato!') }}><span><strong>{scoreDescription(entry)}</strong><small>{entry.delta} punti · {new Date(entry.created_at).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</small></span><Ticket size={18} /></button>)}</section>}
         <button className="text-button" type="button" onClick={() => setFormMode('junior')}>+ Aggiungi un profilo junior con il suo codice</button>
       </>}
@@ -1036,7 +1075,7 @@ export default function LiveApp() {
       {screen === 'ruota' && <section className="screen-page wheel-page">
         <button className="text-button" type="button" onClick={() => setScreen('gioca')}>← Torna alla partita</button>
         <span className="eyebrow">IL CASO NON PERDONA</span><h1>Ruota della<br />Sfortuna<span>.</span></h1>
-        <p>{game.state === 'setup' ? 'Questa è un’anteprima. La Ruota si può girare solo durante la partita, quando il VAR la attiva e assegna un giro.' : !game.wheel_enabled ? 'La Ruota è temporaneamente chiusa. Il VAR la attiverà a sorpresa.' : wheelRemaining < 1 ? 'La Ruota è attiva. Attendi che il VAR ti assegni un giro.' : 'Il risultato è estratto dal server. Buona fortuna!'}</p>
+        <p>{game.state === 'setup' ? 'Questa è un’anteprima. La Ruota si può girare solo durante la partita, quando il VAR la attiva e assegna un giro.' : !game.wheel_enabled ? 'La Ruota è temporaneamente chiusa. Il VAR la attiverà a sorpresa.' : totalWheelWeight < 1 ? 'Il VAR sta preparando i risultati della Ruota.' : wheelRemaining < 1 ? 'La Ruota è attiva. Attendi che il VAR ti assegni un giro.' : 'Il risultato è estratto dal server. Buona fortuna!'}</p>
         <div className="wheel-stage">
           <div className="wheel-pointer" aria-hidden="true">▼</div>
           <div className="wheel-disk" style={{ background: wheelSegments.length ? wheelGradient : '#d8c8e7', transform: `rotate(${wheelRotation}deg)` }} aria-hidden="true">
@@ -1044,9 +1083,17 @@ export default function LiveApp() {
           </div>
           <span className="wheel-hub" aria-hidden="true">✦</span>
         </div>
-        <div className="wheel-controls"><strong>{wheelRemaining} giro/i disponibili</strong><button className="primary-button" type="button" disabled={busy || wheelSpinning || game.state !== 'active' || !game.wheel_enabled || wheelRemaining < 1} onClick={() => void spinWheel()}>{wheelSpinning ? 'La Ruota gira…' : 'Gira la Ruota'}</button><label><input type="checkbox" checked={wheelSound} onChange={(event) => setWheelSound(event.target.checked)} /> Effetti sonori</label></div>
-        {wheelResult && <div className="wheel-result" role="status"><span>🎰 RISULTATO</span><h2>{wheelResult.title}</h2><p>{wheelResult.status === 'pending' ? 'Completa la sfida e attendi il VAR.' : wheelResult.points ? `${pointsText(wheelResult.points)} punti applicati.` : 'Risultato registrato nello storico.'}</p></div>}
-        <section className="simple-card"><h2>Ultimi giri</h2>{wheelSpins.filter((spin) => spin.player_id === activeId).slice(0, 5).map((spin) => <p key={spin.id}>{spin.title} · {spin.status === 'pending' ? 'In attesa del VAR' : spin.status === 'rejected' ? 'Non superata' : 'Registrata'}</p>)}{!wheelSpins.some((spin) => spin.player_id === activeId) && <p>Nessun giro ancora.</p>}</section>
+        <div className="wheel-controls"><strong>{wheelRemaining} giro/i disponibili</strong><button className="primary-button" type="button" disabled={busy || wheelSpinning || game.state !== 'active' || !game.wheel_enabled || totalWheelWeight < 1 || wheelRemaining < 1} onClick={() => void spinWheel()}>{wheelSpinning ? 'La Ruota gira…' : 'Gira la Ruota'}</button><label><input type="checkbox" checked={wheelSound} onChange={(event) => setWheelSound(event.target.checked)} /> Effetti sonori</label></div>
+        {displayedWheelResult && <div className="wheel-result" role="status"><span>🎰 RISULTATO</span><h2>{displayedWheelResult.title}</h2><p>{displayedWheelResult.status === 'offered' ? 'Completa la sfida, poi inviala al VAR qui sotto.' : displayedWheelResult.status === 'pending' ? 'Sfida inviata: attendi il VAR.' : displayedWheelResult.status === 'rejected' ? 'Sfida non convalidata.' : displayedWheelResult.action === 'challenge' && displayedWheelResult.status === 'approved' ? `${pointsText(displayedWheelResult.points)} punti convalidati.` : displayedWheelResult.points ? `${pointsText(displayedWheelResult.points)} punti applicati.` : 'Risultato registrato nello storico.'}</p></div>}
+        {visibleWheelSpins.some((spin) => spin.player_id === activeId && spin.status === 'offered') && <section className="simple-card"><h2>Le tue sfide da completare</h2>{visibleWheelSpins.filter((spin) => spin.player_id === activeId && spin.status === 'offered').map((spin) => <form className="wheel-claim-form" key={spin.id} onSubmit={(event) => {
+          event.preventDefault()
+          const note = String(new FormData(event.currentTarget).get('note') ?? '')
+          void run(async () => {
+            const result = await supabase.rpc('claim_wheel_challenge', { p_spin_id: spin.id, p_note: note || null })
+            if (result.error) throw result.error
+          }, 'Sfida inviata al VAR.')
+        }}><strong>{spin.title} · {pointsText(spin.points)} pt</strong><label>Come ci sei riuscito? <small>Facoltativo</small><textarea name="note" rows={2} maxLength={500} placeholder="Racconta in breve l’episodio" /></label><button type="submit" disabled={busy || game.state !== 'active'}>Ho completato la sfida</button></form>)}</section>}
+        <section className="simple-card"><h2>Ultimi giri</h2>{visibleWheelSpins.filter((spin) => spin.player_id === activeId).slice(0, 5).map((spin) => <p key={spin.id}>{spin.title} · {spin.status === 'offered' ? 'Da completare' : spin.status === 'pending' ? 'In attesa del VAR' : spin.status === 'rejected' ? 'Non superata' : spin.status === 'approved' ? 'Convalidata' : 'Registrata'}</p>)}{!visibleWheelSpins.some((spin) => spin.player_id === activeId) && <p>Nessun giro ancora.</p>}</section>
       </section>}
       {screen === 'lampo' && <section className="screen-page flash-page">
         <button className="text-button" type="button" onClick={() => setScreen('gioca')}>← Torna alla partita</button>
@@ -1164,7 +1211,7 @@ export default function LiveApp() {
             const nextTarget = players.find((player) => player.id === nextId)
             setTargetId(nextId)
             if (selectedRule && nextTarget && !['tutti', nextTarget.division].includes(selectedRule.applies_to)) setRuleId('')
-          }} required><option value="">Seleziona un invitato</option>{players.filter((player) => player.id !== activeId).map((player) => <option value={player.id} key={player.id}>{player.nickname} · {player.division}</option>)}</select>
+          }} required><option value="">Seleziona un invitato</option>{players.filter((player) => !ownedIds.includes(player.id)).map((player) => <option value={player.id} key={player.id}>{player.nickname} · {player.division}</option>)}</select>
           <label htmlFor="rule">Bonus o malus da segnalare</label>
           <p className="report-rule-help">Apri il menu per vedere tutte le regole e i relativi punti. Le voci non valide per l’invitato scelto restano visibili ma non selezionabili.</p>
           <select id="rule" value={ruleId} onChange={(event) => setRuleId(event.target.value)} required><option value="">Scegli dall’elenco completo</option>{reportCategories.map((category) => {
@@ -1176,7 +1223,17 @@ export default function LiveApp() {
           <label htmlFor="report-photo">Foto dell’episodio <small>facoltativa, visibile a te e al VAR</small></label><input id="report-photo" type="file" accept="image/*" onChange={(event) => setReportPhotoFile(event.target.files?.[0] ?? null)} />
           <button className="primary-button" disabled={busy || game.state !== 'active' || activePlayer?.division === 'junior'} type="submit"><Flag size={18} /> {game.state !== 'active' ? 'Disponibile a partita attiva' : activePlayer?.division === 'junior' ? 'Passa al profilo adulto' : 'Invia al VAR'}</button>
         </form>
-        {reports.filter((report) => report.reporter_player_id === activeId).length > 0 && <section className="simple-card"><h2>Le tue segnalazioni</h2>{reports.filter((report) => report.reporter_player_id === activeId).slice(0, 8).map((report) => <p key={report.id}>{players.find((player) => player.id === report.target_player_id)?.nickname} · {rules.find((rule) => rule.id === report.rule_id)?.title} · {report.status === 'pending' ? 'In attesa' : report.status === 'approved' ? 'Approvata' : 'Rifiutata'}</p>)}</section>}
+        {reports.filter((report) => report.reporter_player_id === activeId).length > 0 && <section className="simple-card"><h2>Le tue segnalazioni</h2>{reports.filter((report) => report.reporter_player_id === activeId).slice(0, 8).map((report) => <p key={report.id}>{players.find((player) => player.id === report.target_player_id)?.nickname} · {rules.find((rule) => rule.id === report.rule_id)?.title} · {report.status === 'pending' ? 'In attesa' : report.status === 'approved' ? 'Approvata' : report.status === 'overturned' ? 'Annullata dopo contestazione' : report.rejection_kind === 'false' ? 'Falsa · −5' : 'Non confermata'}{report.review_note ? ` · ${report.review_note}` : ''}</p>)}</section>}
+        {reports.some((report) => report.target_player_id === activeId && ['approved','overturned'].includes(report.status)) && <section className="simple-card"><h2>Contesta un verdetto</h2><p>Se il VAR ha assegnato un episodio alla persona sbagliata, spiega cosa è successo. Il punteggio resta finché un amministratore decide.</p>{reports.filter((report) => report.target_player_id === activeId && ['approved','overturned'].includes(report.status)).map((report) => {
+          const appeal = reportAppeals.find((item) => item.report_id === report.id)
+          return <article className="var-appeal-item" key={report.id}><strong>{rules.find((rule) => rule.id === report.rule_id)?.title ?? 'Segnalazione VAR'} · {pointsText(rules.find((rule) => rule.id === report.rule_id)?.points ?? 0)} pt</strong>
+            {appeal ? <p>{appeal.status === 'pending' ? 'Contestazione in attesa del VAR' : appeal.status === 'accepted' ? 'Contestazione accolta: punti corretti' : 'Punteggio confermato'}{appeal.review_note ? ` · ${appeal.review_note}` : ''}</p> : report.status === 'approved' && game.state === 'active' ? <form className="var-appeal-form" onSubmit={(event) => { event.preventDefault(); void run(async () => {
+              const result = await supabase.rpc('appeal_report', { p_report_id: report.id, p_player_id: activeId, p_note: appealNotes[report.id] })
+              if (result.error) throw result.error
+              setAppealNotes((current) => ({ ...current, [report.id]: '' }))
+            }, 'Contestazione inviata al VAR.') }}><textarea aria-label={`Motivo contestazione per ${rules.find((rule) => rule.id === report.rule_id)?.title ?? 'segnalazione'}`} value={appealNotes[report.id] ?? ''} onChange={(event) => setAppealNotes((current) => ({ ...current, [report.id]: event.target.value }))} maxLength={500} minLength={5} rows={2} placeholder="Perché contesti questo episodio?" required /><button type="submit" disabled={busy || (appealNotes[report.id] ?? '').trim().length < 5}>Invia contestazione</button></form> : null}
+          </article>
+        })}</section>}
       </section>}
       {screen === 'admin' && isAdmin && renderAdmin()}
     </main>

@@ -1,5 +1,6 @@
 import { mkdir, readFile } from 'node:fs/promises'
 import puppeteer from 'puppeteer-core'
+import { createClient } from '@supabase/supabase-js'
 
 const phase = process.argv[2] ?? 'join'
 const inviteKind = process.argv[3] ?? 'testvisualfinal'
@@ -85,6 +86,62 @@ try {
     await page.waitForSelector('.admin-page')
     const pageText = await page.$eval('.admin-page', (element) => element.textContent)
     if (!pageText?.includes('Regole dei Jolly') || !pageText.includes('Scadenza facoltativa') || !pageText.includes('Missioni assegnate (3)')) throw new Error('Controlli Jolly e missioni incompleti')
+  } else if (phase === 'varwheelvisual') {
+    const gameId = process.argv[4]
+    const codes = (await readFile(`local-secrets/inviti-${inviteKind}.csv`, 'utf8')).trim().split(/\r?\n/).slice(1).map((line) => line.split(',')[2])
+    const env = Object.fromEntries((await readFile('.env.local', 'utf8')).split(/\r?\n/).filter(Boolean).map((line) => line.split('=')))
+    await page.evaluate(() => localStorage.clear())
+    await page.reload({ waitUntil: 'networkidle0' })
+    await page.type('#invite-code', codes[0])
+    await page.type('#nickname', 'TestVarVisualOwner')
+    await page.type('#holiday', 'Carnevale')
+    await (await page.$('#photo')).uploadFile('src/assets/hero.png')
+    await page.click('.join-form button[type=submit]')
+    await page.waitForSelector('.header-actions button[aria-label="Pannello amministratore"]', { timeout: 30000 })
+    await page.click('.header-actions button[aria-label="Pannello amministratore"]')
+    await page.waitForSelector('.admin-page')
+    await page.evaluate(() => [...document.querySelectorAll('.admin-actions button')].find((item) => item.textContent?.includes('Avvia prova'))?.click())
+    await page.waitForSelector('.practice-banner', { timeout: 30000 })
+    const guest = createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false } })
+    const signed = await guest.auth.signInAnonymously()
+    if (signed.error) throw signed.error
+    const joined = await guest.rpc('join_game', { p_code: codes[1], p_nickname: 'TestVarVisualGuest', p_holiday: 'Pasqua' })
+    if (joined.error) throw joined.error
+    const players = await guest.from('players').select('id,nickname').eq('game_id', gameId)
+    if (players.error) throw players.error
+    const ownerId = players.data.find((item) => item.nickname === 'TestVarVisualOwner')?.id
+    if (!ownerId) throw new Error('Owner visuale non trovato')
+    const rule = await guest.from('rules').select('id').eq('game_id', gameId).single()
+    if (rule.error) throw rule.error
+    const reported = await guest.rpc('submit_report', { p_reporter_player_id: joined.data, p_target_player_id: ownerId, p_rule_id: rule.data.id, p_note: 'Prova visuale del VAR' })
+    if (reported.error) throw reported.error
+    await page.waitForSelector('.var-review-label input', { timeout: 30000 })
+    const falseDisabled = await page.evaluate(() => [...document.querySelectorAll('.admin-report button')].find((item) => item.textContent?.includes('Falsa'))?.disabled)
+    if (!falseDisabled) throw new Error('Penalità falsa senza motivo attiva nella UI')
+    await page.evaluate(() => [...document.querySelectorAll('.admin-actions button')].find((item) => item.textContent?.includes('Attiva Ruota'))?.click())
+    await page.waitForFunction(() => document.querySelector('.admin-page')?.textContent?.includes('Disattiva Ruota'), { timeout: 30000 })
+    await page.select('select[aria-label="Destinatario del giro"]', ownerId)
+    await page.evaluate(() => [...document.querySelectorAll('.admin-page button')].find((item) => item.textContent?.includes('Regala un giro'))?.click())
+    await page.waitForFunction(() => document.querySelector('.form-notice')?.textContent?.includes('Giri assegnati'), { timeout: 30000 })
+  } else if (phase === 'wheelvisual') {
+    await page.waitForSelector('.bottom-nav', { timeout: 30000 })
+    await page.click('.bottom-nav button:nth-child(1)')
+    await page.waitForSelector('.wheel-launch')
+    await page.click('.wheel-launch')
+    await page.waitForSelector('.wheel-controls button:not([disabled])', { timeout: 30000 })
+    await page.click('.wheel-controls button')
+    await page.waitForSelector('.wheel-controls button[disabled]')
+    const earlyClaim = await page.$('.wheel-claim-form')
+    if (earlyClaim) throw new Error('Il risultato della Ruota compare prima della fine dell’animazione')
+    await page.waitForSelector('.wheel-claim-form', { timeout: 30000 })
+  } else if (phase === 'appealvisual') {
+    await page.waitForSelector('.header-actions button[aria-label="Pannello amministratore"]', { timeout: 30000 })
+    await page.click('.header-actions button[aria-label="Pannello amministratore"]')
+    await page.waitForSelector('.admin-page .var-review-label input', { timeout: 30000 })
+    await page.evaluate(() => [...document.querySelectorAll('.admin-page .admin-report button')].find((item) => item.textContent?.includes('Approva · +3'))?.click())
+    await page.waitForFunction(() => !document.querySelector('.admin-page .var-review-label input'), { timeout: 30000 })
+    await page.click('.bottom-nav button:nth-child(4)')
+    await page.waitForSelector('.var-appeal-form textarea', { timeout: 30000 })
   } else if (phase === 'vote') {
     await page.waitForSelector('.vote-alert', { timeout: 30000 })
     await page.click('.vote-alert')
