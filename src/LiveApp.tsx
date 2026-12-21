@@ -4,7 +4,7 @@ import { isConfigured, supabase, uploadProfilePhoto, uploadReportEvidence } from
 import './game.css'
 import './live.css'
 
-type Screen = 'gioca' | 'classifica' | 'feed' | 'var' | 'profilo' | 'admin' | 'ruota' | 'lampo' | 'vota' | 'finale'
+type Screen = 'gioca' | 'classifica' | 'feed' | 'var' | 'profilo' | 'outfit' | 'admin' | 'ruota' | 'lampo' | 'vota' | 'finale'
 type Division = 'adulti' | 'junior'
 type Player = { id: string; game_id: string; nickname: string; holiday: string; division: Division; photo_path: string | null }
 type Rule = { id: string; game_id: string; category: string; title: string; points: number; once_per_player: boolean; min_interval_seconds: number; applies_to: Division | 'tutti'; active: boolean }
@@ -26,6 +26,7 @@ type VoteStatus = { category_id: string; voted: boolean }
 type VoteResult = { category_id: string; target_player_id: string; votes_count: number }
 type SecretRule = { id: string; title: string; description: string; points: number; active: boolean }
 type SecretAward = { id: string; rule_id: string; player_id: string; created_at: string }
+type OutfitClaim = { id: string; player_id: string; declared_rule_ids: string[]; approved_rule_ids: string[]; status: 'pending' | 'approved' | 'rejected' }
 type FormMode = 'main' | 'junior'
 
 const messageFrom = (error: unknown) => error instanceof Error ? error.message : String(error)
@@ -56,6 +57,9 @@ export default function LiveApp() {
   const [activeId, setActiveId] = useState('')
   const [rules, setRules] = useState<Rule[]>([])
   const [reports, setReports] = useState<Report[]>([])
+  const [outfitClaims, setOutfitClaims] = useState<OutfitClaim[]>([])
+  const [outfitSelection, setOutfitSelection] = useState<string[]>([])
+  const [outfitReviewSelections, setOutfitReviewSelections] = useState<Record<string, string[]>>({})
   const [evidenceUrls, setEvidenceUrls] = useState<Record<string, string>>({})
   const [scores, setScores] = useState<Score[]>([])
   const [jokers, setJokers] = useState<Joker[]>([])
@@ -127,7 +131,7 @@ export default function LiveApp() {
     const allPlayers = playerResult.data as Player[]
     const currentGameId = allPlayers.find((p) => ids.includes(p.id))?.game_id
     if (!currentGameId) { setLoading(false); return }
-    const [gameResult, rulesResult, reportsResult, scoresResult, jokersResult, feedResult, missionsResult, missionTemplatesResult, adminResult, wheelOutcomesResult, wheelCreditsResult, wheelSpinsResult, flashChallengesResult, flashClaimsResult, flashMembersResult, voteCategoriesResult, myVotesResult, secretRulesResult, secretAwardsResult] = await Promise.all([
+    const [gameResult, rulesResult, reportsResult, scoresResult, jokersResult, feedResult, missionsResult, missionTemplatesResult, adminResult, wheelOutcomesResult, wheelCreditsResult, wheelSpinsResult, flashChallengesResult, flashClaimsResult, flashMembersResult, voteCategoriesResult, myVotesResult, secretRulesResult, secretAwardsResult, outfitClaimsResult] = await Promise.all([
       supabase.from('games').select('id,title,state,leaderboard_hidden,wheel_enabled,voting_state,secrets_revealed,presentation_active').eq('id', currentGameId).single(),
       supabase.from('rules').select('id,game_id,category,title,points,once_per_player,min_interval_seconds,applies_to,active').eq('game_id', currentGameId).order('category').order('title'),
       supabase.from('reports').select('id,reporter_player_id,target_player_id,rule_id,note,evidence_path,status,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }),
@@ -147,8 +151,9 @@ export default function LiveApp() {
       supabase.rpc('my_vote_status', { p_game_id: currentGameId }),
       supabase.from('secret_rules').select('id,title,description,points,active').eq('game_id', currentGameId).order('created_at'),
       supabase.from('secret_awards').select('id,rule_id,player_id,created_at').eq('game_id', currentGameId).order('created_at'),
+      supabase.from('outfit_claims').select('id,player_id,declared_rule_ids,approved_rule_ids,status').eq('game_id', currentGameId),
     ])
-    for (const result of [gameResult, rulesResult, reportsResult, scoresResult, jokersResult, feedResult, missionsResult, missionTemplatesResult, adminResult, wheelOutcomesResult, wheelCreditsResult, wheelSpinsResult, flashChallengesResult, flashClaimsResult, flashMembersResult, voteCategoriesResult, myVotesResult, secretRulesResult, secretAwardsResult]) {
+    for (const result of [gameResult, rulesResult, reportsResult, scoresResult, jokersResult, feedResult, missionsResult, missionTemplatesResult, adminResult, wheelOutcomesResult, wheelCreditsResult, wheelSpinsResult, flashChallengesResult, flashClaimsResult, flashMembersResult, voteCategoriesResult, myVotesResult, secretRulesResult, secretAwardsResult, outfitClaimsResult]) {
       if (result.error) throw result.error
     }
     const gameData = gameResult.data as Game
@@ -157,6 +162,7 @@ export default function LiveApp() {
     setActiveId((previous) => ids.includes(previous) ? previous : ids[0])
     setRules(rulesResult.data as Rule[])
     setReports(reportsResult.data as Report[])
+    setOutfitClaims(outfitClaimsResult.data as OutfitClaim[])
     if (adminResult.data) {
       const withPhotos = (reportsResult.data as Report[]).filter((report) => report.evidence_path).slice(0, 40)
       const missingEvidence = withPhotos.filter((report) => !evidenceCache.current[report.evidence_path!] || evidenceCache.current[report.evidence_path!].expiresAt < Date.now())
@@ -227,7 +233,7 @@ export default function LiveApp() {
   useEffect(() => {
     if (!gameId || !isConfigured) return
     const channel = supabase.channel(`game-${gameId}`)
-    for (const table of ['games', 'players', 'rules', 'reports', 'score_entries', 'jokers', 'feed_events', 'mission_assignments', 'mission_templates', 'wheel_outcomes', 'wheel_credits', 'wheel_spins', 'flash_challenges', 'flash_claims', 'flash_claim_members', 'vote_categories', 'secret_rules', 'secret_awards']) {
+    for (const table of ['games', 'players', 'rules', 'reports', 'outfit_claims', 'score_entries', 'jokers', 'feed_events', 'mission_assignments', 'mission_templates', 'wheel_outcomes', 'wheel_credits', 'wheel_spins', 'flash_challenges', 'flash_claims', 'flash_claim_members', 'vote_categories', 'secret_rules', 'secret_awards']) {
       channel.on('postgres_changes', { event: '*', schema: 'public', table, filter: `${table === 'games' ? 'id' : 'game_id'}=eq.${gameId}` }, () => refresh().catch(() => undefined))
     }
     channel.subscribe()
@@ -235,6 +241,11 @@ export default function LiveApp() {
   }, [gameId, refresh])
 
   const activePlayer = players.find((p) => p.id === activeId)
+  const activeOutfitClaim = outfitClaims.find((claim) => claim.player_id === activeId)
+  const outfitRules = rules.filter((rule) => rule.category === 'outfit' && rule.once_per_player && rule.active && activePlayer && (rule.applies_to === 'tutti' || rule.applies_to === activePlayer.division))
+  const provisionalOutfitPoints = outfitRules.filter((rule) => outfitSelection.includes(rule.id)).reduce((total, rule) => total + rule.points, 0)
+  const declaredOutfitPoints = rules.filter((rule) => activeOutfitClaim?.declared_rule_ids.includes(rule.id)).reduce((total, rule) => total + rule.points, 0)
+  const approvedOutfitPoints = scores.filter((entry) => entry.player_id === activeId && entry.source_type === 'outfit').reduce((total, entry) => total + entry.delta, 0)
   const rankings = useMemo(() => {
     const totals = new Map<string, number>()
     for (const entry of scores.filter((item) => item.visibility === 'public')) totals.set(entry.player_id, (totals.get(entry.player_id) ?? 0) + entry.delta)
@@ -285,6 +296,12 @@ export default function LiveApp() {
     try { await action(); await refresh(); if (success) setNotice(success) }
     catch (err) { setError(messageFrom(err)); try { await refresh() } catch { /* mostriamo l’errore originale */ } }
     finally { setBusy(false) }
+  }
+
+  function openOutfit(playerId = activeId) {
+    setOutfitSelection(outfitClaims.find((claim) => claim.player_id === playerId)?.declared_rule_ids ?? [])
+    setScreen('outfit')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   function wheelChime(frequency: number) {
@@ -345,6 +362,9 @@ export default function LiveApp() {
       const player = await supabase.from('players').select('game_id').eq('id', result.data as string).single()
       if (player.error) throw player.error
       await uploadProfilePhoto(player.data.game_id, result.data as string, photoFile)
+      setActiveId(result.data as string)
+      setOutfitSelection([])
+      setScreen('outfit')
       window.history.replaceState(null, '', window.location.pathname + window.location.search)
       setCode(''); setNickname(''); setHoliday(''); setPhotoFile(null); setFormMode('main')
     }, 'Profilo creato. Benvenuta o benvenuto alla festa!')
@@ -354,6 +374,7 @@ export default function LiveApp() {
     if (!game) return null
     const pendingReports = reports.filter((report) => report.status === 'pending')
     const pendingMissions = missions.filter((mission) => mission.status === 'claimed')
+    const pendingOutfits = outfitClaims.filter((claim) => claim.status === 'pending')
     return <section className="screen-page admin-page">
       <span className="eyebrow">CABINA DI REGIA</span><h1>Pannello<br />VAR<span>.</span></h1>
       <p>Le richieste sono già in coda. Approva solo quando hai verificato l’episodio.</p>
@@ -404,6 +425,34 @@ export default function LiveApp() {
             <button className="primary-button" type="submit" disabled={busy}>Salva profilo</button>
           </form>
         </details>)}
+      </section>
+      <section className="simple-card">
+        <h2>Outfit da verificare <small>{pendingOutfits.length}</small></h2>
+        <p>Controlla la foto e togli la spunta agli elementi non confermati. Il totale viene calcolato automaticamente; basta una conferma per profilo.</p>
+        {pendingOutfits.length ? pendingOutfits.map((claim) => {
+          const player = players.find((item) => item.id === claim.player_id)
+          const selected = outfitReviewSelections[claim.id] ?? claim.declared_rule_ids
+          const total = rules.filter((rule) => selected.includes(rule.id)).reduce((sum, rule) => sum + rule.points, 0)
+          return <article className="admin-report outfit-review" key={claim.id}>
+            <div className="outfit-review-head">{player && <Avatar player={player} photo={photos[player.id]} />}<div><strong>{player?.nickname ?? 'Profilo'} · {player?.division}</strong><span>Totale da convalidare: {pointsText(total)} punti</span></div></div>
+            {player && photos[player.id] && <a className="evidence-link" href={photos[player.id]} target="_blank" rel="noreferrer">📷 Apri la foto profilo</a>}
+            {claim.declared_rule_ids.length ? claim.declared_rule_ids.map((ruleId) => {
+              const rule = rules.find((item) => item.id === ruleId)
+              return <label className="outfit-review-choice" key={ruleId}><input type="checkbox" checked={selected.includes(ruleId)} onChange={() => setOutfitReviewSelections((previous) => {
+                const current = previous[claim.id] ?? claim.declared_rule_ids
+                return { ...previous, [claim.id]: current.includes(ruleId) ? current.filter((id) => id !== ruleId) : [...current, ruleId] }
+              })} /><span>{rule?.title ?? 'Regola rimossa'} <b>{rule ? pointsText(rule.points) : '0'}</b></span></label>
+            }) : <p>Nessun elemento selezionato.</p>}
+            {ownedIds.includes(claim.player_id) && <p>Il tuo outfit deve essere verificato dall’altro amministratore.</p>}
+            <div className="admin-actions"><button type="button" disabled={busy || ownedIds.includes(claim.player_id)} onClick={() => void run(async () => {
+              const result = await supabase.rpc('review_outfit_claim', { p_claim_id: claim.id, p_approve: true, p_approved_rule_ids: selected })
+              if (result.error) throw result.error
+            }, 'Outfit convalidato.')}>Conferma {pointsText(total)} punti</button><button type="button" disabled={busy || ownedIds.includes(claim.player_id)} onClick={() => void run(async () => {
+              const result = await supabase.rpc('review_outfit_claim', { p_claim_id: claim.id, p_approve: false })
+              if (result.error) throw result.error
+            }, 'Dichiarazione rimandata al giocatore.')}>Rimanda</button></div>
+          </article>
+        }) : <p>Nessun outfit in attesa.</p>}
       </section>
       <section className="simple-card">
         <h2>Segnalazioni in attesa <small>{pendingReports.length}</small></h2>
@@ -687,7 +736,7 @@ export default function LiveApp() {
         <div className="score-history">{scores.slice(0, 60).map((entry) => <div key={entry.id}>
           <span>{new Date(entry.created_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}</span>
           <strong>{players.find((player) => player.id === entry.player_id)?.nickname ?? 'Partecipante'}</strong>
-          <small>{entry.reversal_of ? 'Jolly' : entry.source_type === 'report' ? 'VAR' : entry.source_type === 'mission' ? 'Missione' : entry.source_type === 'wheel' ? 'Ruota' : entry.source_type === 'flash' ? 'Lampo' : entry.source_type === 'secret' ? 'Segreto' : 'Manuale'}</small>
+          <small>{entry.reversal_of ? 'Jolly' : entry.source_type === 'outfit' ? 'Outfit' : entry.source_type === 'report' ? 'VAR' : entry.source_type === 'mission' ? 'Missione' : entry.source_type === 'wheel' ? 'Ruota' : entry.source_type === 'flash' ? 'Lampo' : entry.source_type === 'secret' ? 'Segreto' : 'Manuale'}</small>
           <b className={entry.delta > 0 ? 'positive' : 'negative'}>{pointsText(entry.delta)}</b>
         </div>)}</div>
         {!scores.length && <p>Nessun punto assegnato.</p>}
@@ -745,14 +794,18 @@ export default function LiveApp() {
           </form>
         </details>)}
       </section>
-      <form className="simple-card admin-form" onSubmit={(event) => { event.preventDefault(); void run(async () => {
-        const result = await supabase.from('rules').insert({ game_id: game.id, category: 'speciale', title: newRuleTitle, points: Number(newRulePoints), applies_to: 'adulti' })
+      <form className="simple-card admin-form" onSubmit={(event) => { event.preventDefault(); const values = new FormData(event.currentTarget); void run(async () => {
+        const result = await supabase.from('rules').insert({ game_id: game.id, category: String(values.get('category')), title: newRuleTitle, points: Number(newRulePoints), applies_to: String(values.get('applies_to')), once_per_player: values.has('once') })
         if (result.error) throw result.error
         setNewRuleTitle('')
       }, 'Regola aggiunta.') }}>
         <h2>Nuova regola</h2>
+        <p>Le regole nella categoria Outfit, attive e valide una sola volta, compaiono nella checklist iniziale.</p>
         <input aria-label="Titolo regola" maxLength={120} placeholder="Titolo" value={newRuleTitle} onChange={(e) => setNewRuleTitle(e.target.value)} required />
         <input aria-label="Punti regola" type="number" min="-100" max="100" value={newRulePoints} onChange={(e) => setNewRulePoints(e.target.value)} required />
+        <label>Categoria<select name="category" defaultValue="outfit">{['outfit', 'parole', 'comportamenti', 'speciale', 'junior'].map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
+        <label>Valida per<select name="applies_to" defaultValue="adulti"><option value="adulti">Adulti</option><option value="junior">Junior</option><option value="tutti">Tutti</option></select></label>
+        <label className="check-row"><input name="once" type="checkbox" defaultChecked />Una sola volta per persona</label>
         <button className="primary-button" disabled={busy} type="submit">Aggiungi regola</button>
       </form>
       {adminRole === 'owner' && game.state === 'setup' && <section className="simple-card danger-card">
@@ -808,6 +861,7 @@ export default function LiveApp() {
         {game.presentation_active && <button className="final-alert" type="button" onClick={() => { setFinalStage(0); setScreen('finale') }}><span>👑</span><div><strong>Premiazione finale</strong><small>Il vincitore sta per essere proclamato</small></div><ChevronRight size={20} /></button>}
         {ownedIds.length > 1 && <div className="profile-switch"><label htmlFor="profile-select">Profilo attivo</label><select id="profile-select" value={activeId} onChange={(e) => setActiveId(e.target.value)}>{players.filter((p) => ownedIds.includes(p.id)).map((p) => <option value={p.id} key={p.id}>{p.nickname} · {p.division}</option>)}</select></div>}
         <section className="score-card"><div className="identity"><Avatar player={activePlayer} photo={photos[activePlayer.id]} /><div><span className="eyebrow">IL TUO PERSONAGGIO</span><h2>{activePlayer.nickname}</h2><p>{activePlayer.holiday} · {activePlayer.division === 'junior' ? 'Junior' : 'Adulti'}</p></div><span className="identity-rank">{activeRank}°</span></div><div className="score-top"><div><span className="eyebrow">PUNTEGGIO</span><strong>{activeScore} <small>pt</small></strong></div><span className="score-shift">{game.leaderboard_hidden ? 'Classifica oscurata' : `${rankings[activePlayer.division].length} giocatori`}</span></div></section>
+        {activeOutfitClaim?.status === 'approved' ? <div className="outfit-status">👗 Outfit convalidato dal VAR · {pointsText(approvedOutfitPoints)} punti iniziali</div> : <button className="outfit-cta" type="button" onClick={() => openOutfit()}><span>👗</span><div><strong>{activeOutfitClaim?.status === 'pending' ? 'Outfit in attesa del VAR' : activeOutfitClaim?.status === 'rejected' ? 'Rivedi la tua checklist' : 'Dichiara il tuo outfit'}</strong><small>{activeOutfitClaim?.status === 'pending' ? `${pointsText(declaredOutfitPoints)} punti provvisori · puoi ancora correggere` : 'Seleziona gli elementi e calcola i punti iniziali'}</small></div><ChevronRight size={20} /></button>}
         <button className="profile-link" type="button" onClick={() => setScreen('profilo')}><UserRound size={18} /> Modifica foto e dati del profilo <ChevronRight size={17} /></button>
         {!activePlayer.photo_path && <div className="photo-reminder"><strong>Manca la tua foto</strong><input type="file" accept="image/*" aria-label="Carica la foto profilo" onChange={(e) => { const file = e.target.files?.[0]; if (file) void run(() => uploadProfilePhoto(game.id, activePlayer.id, file), 'Foto caricata!') }} /></div>}
         <div className="section-title"><div><span className="eyebrow">IL TUO PIANO SEGRETO</span><h2>Missioni</h2></div><span className="round-count">{missions.filter((m) => m.player_id === activeId && m.status === 'approved').length} / {missions.filter((m) => m.player_id === activeId).length}</span></div>
@@ -841,6 +895,36 @@ export default function LiveApp() {
           <p>La foto attuale resta visibile finché non ne scegli un’altra.</p>
           <button className="primary-button" type="submit" disabled={busy}>Salva le modifiche</button>
         </form>
+        <button className="outfit-cta" type="button" onClick={() => openOutfit()}><span>👗</span><div><strong>Checklist dell’outfit</strong><small>{activeOutfitClaim?.status === 'approved' ? `${pointsText(approvedOutfitPoints)} punti convalidati` : 'Dichiara gli elementi e vedi il totale provvisorio'}</small></div><ChevronRight size={20} /></button>
+      </section>}
+      {screen === 'outfit' && activePlayer && <section className="screen-page outfit-page">
+        <button className="text-button" type="button" onClick={() => setScreen('gioca')}>← Torna alla partita</button>
+        <span className="eyebrow">PRIMA IMPRESSIONE</span><h1>Il tuo<br />outfit<span>.</span></h1>
+        <p>Seleziona ciò che indossi. Il totale si calcola da solo, ma entra in classifica soltanto dopo il controllo del VAR. La foto profilo aiuta a verificare; per dettagli non visibili il VAR può chiederti una conferma dal vivo.</p>
+        {ownedIds.length > 1 && <div className="profile-switch"><label htmlFor="outfit-profile-select">Profilo</label><select id="outfit-profile-select" value={activeId} onChange={(event) => {
+          const nextId = event.target.value
+          setActiveId(nextId)
+          setOutfitSelection(outfitClaims.find((claim) => claim.player_id === nextId)?.declared_rule_ids ?? [])
+        }}>{players.filter((player) => ownedIds.includes(player.id)).map((player) => <option value={player.id} key={player.id}>{player.nickname} · {player.division}</option>)}</select></div>}
+        <div className="profile-preview"><Avatar player={activePlayer} photo={photos[activePlayer.id]} /><div><strong>{activePlayer.nickname}</strong><span>{activePlayer.holiday} · {activePlayer.division === 'junior' ? 'Junior' : 'Adulti'}</span></div></div>
+        {activeOutfitClaim?.status === 'approved' ? <section className="simple-card"><h2>Outfit convalidato</h2><p>Il VAR ha confermato questi elementi. I punti sono già nella tua classifica.</p>{activeOutfitClaim.approved_rule_ids.map((ruleId) => {
+          const rule = rules.find((item) => item.id === ruleId)
+          const entry = scores.find((item) => item.player_id === activeId && item.source_type === 'outfit' && item.source_id === ruleId)
+          return <p key={ruleId}>{rule?.title ?? 'Elemento outfit'} · {pointsText(entry?.delta ?? 0)} punti</p>
+        })}<div className="outfit-total">Totale iniziale <strong>{pointsText(approvedOutfitPoints)} pt</strong></div></section> : <form className="outfit-form" onSubmit={(event) => {
+          event.preventDefault()
+          void run(async () => {
+            const result = await supabase.rpc('submit_outfit_claim', { p_player_id: activePlayer.id, p_rule_ids: outfitSelection })
+            if (result.error) throw result.error
+          }, 'Outfit inviato al VAR. Il totale è ancora provvisorio.')
+        }}>
+          {activeOutfitClaim?.status === 'pending' && <p className="outfit-pending">In attesa del VAR. Puoi correggere le scelte finché non vengono convalidate.</p>}
+          {activeOutfitClaim?.status === 'rejected' && <p className="outfit-pending">Il VAR ti chiede di rivedere la checklist e inviarla di nuovo.</p>}
+          <h2>Cosa indossi?</h2>
+          {outfitRules.length ? outfitRules.map((rule) => <label className="outfit-choice" key={rule.id}><input type="checkbox" checked={outfitSelection.includes(rule.id)} onChange={() => setOutfitSelection((previous) => previous.includes(rule.id) ? previous.filter((id) => id !== rule.id) : [...previous, rule.id])} /><span>{rule.title}</span><b className={rule.points < 0 ? 'negative' : ''}>{pointsText(rule.points)}</b></label>) : <p>Nessun elemento disponibile per questa classifica.</p>}
+          <div className="outfit-total">Totale provvisorio <strong>{pointsText(provisionalOutfitPoints)} pt</strong></div>
+          <button className="primary-button" type="submit" disabled={busy || game.state === 'finished' || !outfitRules.length}>Invia la checklist al VAR</button>
+        </form>}
       </section>}
       {screen === 'ruota' && <section className="screen-page wheel-page">
         <button className="text-button" type="button" onClick={() => setScreen('gioca')}>← Torna alla partita</button>

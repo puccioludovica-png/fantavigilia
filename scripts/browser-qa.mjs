@@ -25,7 +25,7 @@ try {
     await page.type('#holiday', 'Carnevale')
     await (await page.$('#photo')).uploadFile('src/assets/hero.png')
     await page.click('.join-form button[type=submit]')
-    await page.waitForSelector('.leader-card, .mission-list', { timeout: 30000 })
+    await page.waitForSelector('.outfit-form, .leader-card, .mission-list', { timeout: 30000 })
   } else if (phase === 'vote') {
     await page.waitForSelector('.vote-alert', { timeout: 30000 })
     await page.click('.vote-alert')
@@ -61,6 +61,13 @@ try {
     await page.waitForSelector('.wheel-page')
     const disabled = await page.$eval('.wheel-controls button', (button) => button.disabled)
     if (!disabled) throw new Error('La Ruota di anteprima non deve poter assegnare punti')
+  } else if (phase === 'outfit') {
+    await page.waitForSelector('.outfit-cta', { timeout: 30000 })
+    await page.click('.outfit-cta')
+    await page.waitForSelector('.outfit-form')
+    await page.click('.outfit-choice input[type=checkbox]')
+    await page.click('.outfit-form button[type=submit]')
+    await page.waitForSelector('.outfit-pending', { timeout: 30000 })
   } else throw new Error(`Fase ignota: ${phase}`)
 
   for (const width of [320, 390, 430]) {

@@ -4,7 +4,7 @@
 
 1. Apri **solo tu** il file privato `local-secrets/inviti-official.pdf` dal computer di casa. Contiene 18 schede QR personali. La prima è per te, la seconda per il co-amministratore. Gli altri 12 codici adulti vanno agli invitati adulti; i 4 junior ai rispettivi adulti.
 2. Manda a ciascuno la propria scheda in un messaggio privato, oppure stampala e consegnala all’arrivo. Non inviare tutte le schede nel gruppo della festa: ogni codice è personale e si usa una sola volta.
-3. Ogni adulto apre il link, sceglie nome, festa e foto. Per i bambini, l’adulto entra prima con il proprio codice e poi usa “Aggiungi un profilo junior”. I bambini non hanno bisogno di telefono.
+3. Ogni adulto apre il link, sceglie nome, festa e foto, poi spunta gli elementi del proprio outfit. Il totale iniziale mostrato è provvisorio finché il VAR non lo verifica. Per i bambini, l’adulto entra prima con il proprio codice e poi usa “Aggiungi un profilo junior”. I bambini non hanno bisogno di telefono.
    Dopo l’ingresso, la scheda **Profilo** nella barra in basso permette di cambiare nome, festività e foto. Chi gestisce un junior può selezionare il profilo del bambino e modificarlo allo stesso modo.
 4. Tu e il co-amministratore vedrete automaticamente la scheda **Pannello VAR** dopo l’ingresso con i primi due codici. Assegna tre missioni a ogni profilo quando gli invitati sono entrati.
 5. Se vuoi provare il gioco, fallo prima di avviare la partita ufficiale. Nel pannello c’è “Azzera dati di prova”: cancella punti, Jolly usati, missioni assegnate, segnalazioni, feed, Ruota e voti, ma mantiene profili, foto e codici già usati. La funzione è disponibile solo mentre la partita è in preparazione e solo per l’organizzatrice.
@@ -13,6 +13,8 @@
 
 - Premi **Avvia partita** nel Pannello VAR quando siete pronti.
 - Le segnalazioni, le missioni completate, le sfide della Ruota e i Bonus Lampo arrivano in coda al VAR. Il co-amministratore può approvarle mentre tu giochi. I punti non cambiano finché un evento da verificare non viene approvato.
+- Gli outfit dichiarati arrivano in una coda separata. Controlla la foto, togli la spunta agli elementi non confermati e premi **Conferma**: il punteggio iniziale si calcola da solo. Il tuo outfit deve essere approvato dal co-amministratore, e viceversa. Chi era già entrato prima dell’aggiunta della checklist la trova nella dashboard e in **Profilo**.
+- Una nuova regola della categoria **outfit**, attiva e valida una sola volta, compare automaticamente nella checklist. Le regole junior restano nella classifica separata.
 - Chi segnala può allegare una foto facoltativa. Il VAR la apre dalla segnalazione e può rivederla nelle segnalazioni già esaminate. La prova è privata: la vedono soltanto chi l'ha caricata e gli amministratori.
 - Puoi assegnare punti manuali con un motivo, mandare annunci, regalare Jolly e giri della Ruota, attivare la Ruota e lanciare Bonus Lampo.
 - La Ruota è sempre visibile come anteprima. I giocatori possono girarla soltanto dopo **Avvia partita**, **Attiva Ruota** e l’assegnazione di almeno un giro nel pannello VAR.
