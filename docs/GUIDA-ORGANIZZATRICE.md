@@ -38,7 +38,7 @@
 
 1. Apri le **votazioni** in **La Regia**. Ogni adulto vota una volta per categoria, senza votare se stesso o i junior che gestisce. I risultati restano segreti. I premi sono soltanto bonus punti: per esempio **Miglior costume +20**; puoi modificare i valori prima di aprire le votazioni.
 2. Chiudi le votazioni, poi svela i risultati. Assegna gli ultimi bonus segreti e premi **Svela bonus segreti**.
-3. Premi **Concludi partita** e poi **Avvia premiazione**. Apri la modalità TV sul dispositivo collegato al televisore. Scorri le sei schermate: premi votati, podio junior e podio adulti con il primo posto coperto. Nell'ultima schermata premi **Svela vincitore** per girare la carta con la foto del campione. Se vuoi la fanfara, attiva **Suoni** prima di premere il pulsante; puoi ripetere la rivelazione.
+3. Premi **Concludi partita** e poi **Avvia premiazione**. Apri la modalità TV sul dispositivo collegato al televisore. Scorri le sei schermate: premi votati, podio junior e podio adulti con il primo posto coperto. La classifica resta coperta nell'app fino alla rivelazione. Nell'ultima schermata premi **Svela vincitore**: la carta si gira, mostra la foto e solo alla fine compare il nome nel titolo. Se vuoi la fanfara, attiva **Suoni** prima di premere il pulsante; puoi ripetere la rivelazione.
 
 ## Link e privacy
 

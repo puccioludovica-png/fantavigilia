@@ -160,6 +160,7 @@ export default function LiveApp() {
   const [selectedSecretPlayer, setSelectedSecretPlayer] = useState('')
   const [finalStage, setFinalStage] = useState(0)
   const [championRevealed, setChampionRevealed] = useState(false)
+  const [winnerNameVisible, setWinnerNameVisible] = useState(false)
   const [tvMode, setTvMode] = useState(false)
   const [isAdmin, setIsAdmin] = useState(false)
   const [adminRole, setAdminRole] = useState<'owner' | 'admin' | null>(null)
@@ -190,6 +191,7 @@ export default function LiveApp() {
   const soundEnabledRef = useRef(soundEnabled)
   const audioContextRef = useRef<AudioContext | null>(null)
   const lastNoticeSoundRef = useRef(0)
+  const winnerAnnouncementTimerRef = useRef<number | null>(null)
 
   const playCue = useCallback((cue: SoundCue) => {
     if (!soundEnabledRef.current || document.visibilityState !== 'visible') return
@@ -211,6 +213,22 @@ export default function LiveApp() {
     try { window.localStorage.setItem('fv-sound', enabled ? 'on' : 'off') } catch { /* La preferenza resta valida fino alla chiusura. */ }
     if (enabled) playCue('bonus')
     else if (audioContextRef.current?.state === 'running') void audioContextRef.current.suspend()
+  }
+
+  function resetChampionReveal() {
+    if (winnerAnnouncementTimerRef.current !== null) window.clearTimeout(winnerAnnouncementTimerRef.current)
+    winnerAnnouncementTimerRef.current = null
+    setChampionRevealed(false)
+    setWinnerNameVisible(false)
+  }
+
+  function revealChampion() {
+    if (winnerAnnouncementTimerRef.current !== null) window.clearTimeout(winnerAnnouncementTimerRef.current)
+    setWinnerNameVisible(false)
+    setChampionRevealed(true)
+    playCue('winner')
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) setWinnerNameVisible(true)
+    else winnerAnnouncementTimerRef.current = window.setTimeout(() => { setWinnerNameVisible(true); winnerAnnouncementTimerRef.current = null }, 1100)
   }
 
   const refresh = useCallback(async () => {
@@ -646,7 +664,7 @@ export default function LiveApp() {
             const result = await supabase.rpc('start_presentation', { p_game_id: game.id })
             if (result.error) throw result.error
             setFinalStage(0)
-            setChampionRevealed(false)
+            resetChampionReveal()
             setScreen('finale')
           }, 'Premiazione avviata!')}>Avvia premiazione</button>
         </div>
@@ -1165,7 +1183,7 @@ export default function LiveApp() {
         <section className="party-hero"><span className="hero-kicker"><span className="hero-dot" /> 24 DICEMBRE · {game.practice_mode ? 'PROVA GENERALE' : game.state === 'active' ? 'PARTITA IN CORSO' : game.state === 'setup' ? 'IN ATTESA DEL VIA' : 'PARTITA CONCLUSA'}</span><h1>Tutte le feste.<br /><em>Tranne una.</em></h1><p>La serata in cui ogni festività ha qualcosa da dimostrare.</p><span className="hero-spark hero-spark-a" aria-hidden="true">✳</span></section>
         {activeFlashes.length > 0 && <button className="flash-alert" type="button" onClick={() => setScreen('lampo')}><span>⚡</span><div><strong>Bonus Lampo attivo!</strong><small>{activeFlashes[0].title} · {flashTimeText(activeFlashes[0])}</small></div><ChevronRight size={20} /></button>}
         {game.voting_state !== 'not_started' && <button className="vote-alert" type="button" onClick={() => setScreen('vota')}><span>🗳️</span><div><strong>{game.voting_state === 'open' ? 'Votazioni aperte' : game.voting_state === 'revealed' ? 'Premi svelati' : 'Votazioni chiuse'}</strong><small>{game.voting_state === 'open' ? 'Scegli i tuoi preferiti' : 'Scopri i premi speciali'}</small></div><ChevronRight size={20} /></button>}
-        {game.presentation_active && <button className="final-alert" type="button" onClick={() => { setFinalStage(0); setChampionRevealed(false); setScreen('finale') }}><span>👑</span><div><strong>Premiazione finale</strong><small>Il vincitore sta per essere proclamato</small></div><ChevronRight size={20} /></button>}
+        {game.presentation_active && <button className="final-alert" type="button" onClick={() => { setFinalStage(0); resetChampionReveal(); setScreen('finale') }}><span>👑</span><div><strong>Premiazione finale</strong><small>Il vincitore sta per essere proclamato</small></div><ChevronRight size={20} /></button>}
         {ownedIds.length > 1 && <div className="profile-switch"><label htmlFor="profile-select">Profilo attivo</label><select id="profile-select" value={activeId} onChange={(e) => setActiveId(e.target.value)}>{players.filter((p) => ownedIds.includes(p.id)).map((p) => <option value={p.id} key={p.id}>{p.nickname} · {p.division}</option>)}</select></div>}
         <section className={`score-card ${scoreFlash?.playerId === activeId ? scoreFlash.delta > 0 ? 'score-card--up' : 'score-card--down' : ''}`}><div className="identity"><Avatar player={activePlayer} photo={photos[activePlayer.id]} /><div><span className="eyebrow">IL TUO PERSONAGGIO</span><h2>{activePlayer.nickname}</h2><p>{activePlayer.holiday} · {activePlayer.division === 'junior' ? 'Junior' : 'Adulti'}</p></div><span className="identity-rank">{activeRank}°</span></div><div className="score-top"><div><span className="eyebrow">PUNTEGGIO</span><strong>{activeScore} <small>pt</small></strong></div><span className="score-shift">{game.leaderboard_hidden ? 'Classifica oscurata' : `${rankings[activePlayer.division].length} giocatori`}</span></div>{scoreFlash?.playerId === activeId && <span className={`score-float ${scoreFlash.delta > 0 ? 'positive' : 'negative'}`} key={scoreFlash.id} aria-live="polite">{pointsText(scoreFlash.delta)} pt</span>}</section>
         {activeOutfitClaim?.status === 'approved' ? <div className="outfit-status">👗 Outfit convalidato dal VAR · {pointsText(approvedOutfitPoints)} punti iniziali</div> : <button className="outfit-cta" type="button" onClick={() => openOutfit()}><span>👗</span><div><strong>{activeOutfitClaim?.status === 'pending' ? 'Outfit in attesa del VAR' : activeOutfitClaim?.status === 'rejected' ? 'Rivedi la tua checklist' : 'Dichiara il tuo outfit'}</strong><small>{activeOutfitClaim?.status === 'pending' ? `${pointsText(declaredOutfitPoints)} punti provvisori · puoi ancora correggere` : 'Seleziona gli elementi e calcola i punti iniziali'}</small></div><ChevronRight size={20} /></button>}
@@ -1316,7 +1334,7 @@ export default function LiveApp() {
         })}
       </section>}
       {screen === 'finale' && game.presentation_active && <section className="final-page">
-        <div className="final-top"><button className="text-button" type="button" onClick={() => { if (tvMode) void toggleTvMode(); setScreen('gioca') }}>← Torna alla partita</button><label className="final-sound"><input type="checkbox" checked={soundEnabled} onChange={(event) => changeSound(event.target.checked)} /> Suoni</label><button className="tv-button" type="button" onClick={() => void toggleTvMode()}>{tvMode ? 'Esci da TV' : '⛶ Modalità TV'}</button></div>
+        <div className="final-top"><button className="text-button" type="button" onClick={() => { resetChampionReveal(); if (tvMode) void toggleTvMode(); setScreen('gioca') }}>← Torna alla partita</button><label className="final-sound"><input type="checkbox" checked={soundEnabled} onChange={(event) => changeSound(event.target.checked)} /> Suoni</label><button className="tv-button" type="button" onClick={() => void toggleTvMode()}>{tvMode ? 'Esci da TV' : '⛶ Modalità TV'}</button></div>
         <span className="eyebrow">FANTAVIGILIA 2026 · GRAN FINALE</span>
         {finalStage === 0 && <div className="final-stage final-intro"><span className="final-emoji">🎉</span><h1>Che serata<br /><em>assurda.</em></h1><p>Tutte le feste hanno dato spettacolo. Prima del verdetto, riviviamo i momenti migliori.</p><div className="final-highlights">{feed.filter((event) => ['report', 'wheel', 'flash', 'jolly'].includes(event.kind)).slice(0, 5).map((event) => <p key={event.id}>✦ {event.message}</p>)}</div></div>}
         {finalStage === 1 && <div className="final-stage"><span className="final-emoji">🕵️</span><h1>I segreti<br /><em>svelati.</em></h1>{secretAwards.length ? secretAwards.map((award) => <article className="final-row" key={award.id}><strong>{players.find((player) => player.id === award.player_id)?.nickname}</strong><span>{secretRules.find((rule) => rule.id === award.rule_id)?.title} · {pointsText(secretRules.find((rule) => rule.id === award.rule_id)?.points ?? 0)} pt</span></article>) : <p>Nessun bonus segreto assegnato.</p>}</div>}
@@ -1328,14 +1346,14 @@ export default function LiveApp() {
           return <article className="final-award" key={category.id}><span className="final-award-symbol" aria-hidden="true">✦</span><h2>{category.title}</h2>{winners.length ? <><div className="final-award-winners">{winners.map((player) => <div className="final-award-winner" key={player.id}><Avatar player={player} photo={photos[player.id]} /><strong>{player.nickname}</strong></div>)}</div><p>{top} {top === 1 ? 'voto' : 'voti'} · +{category.points_for_winner} pt {winners.length > 1 ? 'a testa' : ''}</p></> : <p>Nessun voto</p>}</article>
         })}</div></div>}
         {finalStage === 4 && <div className="final-stage"><span className="final-emoji">🥇</span><h1>Il podio<br /><em>finale.</em></h1><h2>Adulti</h2><FinalPodium contenders={rankings.adulti.slice(0, 3)} photos={photos} totals={rankings.totals} hideWinner /><h2>Junior</h2><FinalPodium contenders={rankings.junior.slice(0, 3)} photos={photos} totals={rankings.totals} /><p className="final-podium-hint">Il primo posto adulti si scopre girando la carta.</p></div>}
-        {finalStage === 5 && <div className="final-stage champion-stage">{championRevealed && <div className="confetti" aria-hidden="true">{Array.from({ length: 28 }, (_, index) => <i key={index} style={{ left: `${(index * 37) % 100}%`, animationDelay: `${(index % 9) * .17}s`, background: ['#ffdf46','#ed3b96','#ff8b38','#8f60e7'][index % 4] }} />)}</div>}<span className="final-emoji" aria-hidden="true">👑</span><h1 aria-live="polite">{championRevealed ? <>Il vincitore è<br /><em>{champion?.nickname ?? 'la festa'}!</em></> : <>È il momento<br /><em>del verdetto.</em></>}</h1><div className={`winner-card ${championRevealed ? 'winner-card--flipped' : ''}`}><div className="winner-card-inner"><div className="winner-card-back" aria-hidden={championRevealed}><span className="winner-card-spark" aria-hidden="true">✳</span><strong>FantaVigilia</strong><span>LA CARTA FINALE</span><b aria-hidden="true">?</b><small>Tutte le feste tranne Natale</small></div><div className="winner-card-front" aria-hidden={!championRevealed}><span className="winner-card-edition">CAMPIONE · 2026</span>{champion && <><Avatar player={champion} photo={photos[champion.id]} /><strong>{champion.nickname}</strong><span>{champion.holiday}</span><b>{rankings.totals.get(champion.id) ?? 0} PUNTI</b></>}<small>👑 FANTAVIGILIA</small></div></div></div>{!championRevealed ? <button className="winner-reveal" type="button" onClick={() => { setChampionRevealed(true); playCue('winner') }}>✦ Svela vincitore</button> : <button className="winner-reveal winner-replay" type="button" onClick={() => { setChampionRevealed(false); window.setTimeout(() => { setChampionRevealed(true); playCue('winner') }, 80) }}>Rivedi la rivelazione</button>}<small>FantaVigilia · Tutte le feste tranne Natale</small></div>}
-        <div className="final-controls"><button type="button" disabled={finalStage === 0} onClick={() => setFinalStage((stage) => stage - 1)}>Indietro</button><span>{finalStage + 1} / 6</span><button type="button" disabled={finalStage === 5} onClick={() => { if (finalStage === 4) setChampionRevealed(false); setFinalStage((stage) => stage + 1) }}>Avanti →</button></div>
+        {finalStage === 5 && <div className="final-stage champion-stage">{championRevealed && <div className="confetti" aria-hidden="true">{Array.from({ length: 28 }, (_, index) => <i key={index} style={{ left: `${(index * 37) % 100}%`, animationDelay: `${(index % 9) * .17}s`, background: ['#ffdf46','#ed3b96','#ff8b38','#8f60e7'][index % 4] }} />)}</div>}<span className="final-emoji" aria-hidden="true">👑</span><h1 aria-live="polite">{winnerNameVisible ? <>Il vincitore è<br /><em>{champion?.nickname ?? 'la festa'}!</em></> : <>È il momento<br /><em>del verdetto.</em></>}</h1><div className={`winner-card ${championRevealed ? 'winner-card--flipped' : ''}`}><div className="winner-card-inner"><div className="winner-card-back" aria-hidden={championRevealed}><span className="winner-card-spark" aria-hidden="true">✳</span><strong>FantaVigilia</strong><span>LA CARTA FINALE</span><b aria-hidden="true">?</b><small>Tutte le feste tranne Natale</small></div><div className="winner-card-front" aria-hidden={!championRevealed}>{championRevealed && <><span className="winner-card-edition">CAMPIONE · 2026</span>{champion && <><Avatar player={champion} photo={photos[champion.id]} /><strong>{champion.nickname}</strong><span>{champion.holiday}</span><b>{rankings.totals.get(champion.id) ?? 0} PUNTI</b></>}<small>👑 FANTAVIGILIA</small></>}</div></div></div>{!championRevealed ? <button className="winner-reveal" type="button" onClick={revealChampion}>✦ Svela vincitore</button> : winnerNameVisible ? <button className="winner-reveal winner-replay" type="button" onClick={resetChampionReveal}>Rivedi la rivelazione</button> : <span className="winner-reveal-wait" role="status">La carta si gira…</span>}<small>FantaVigilia · Tutte le feste tranne Natale</small></div>}
+        <div className="final-controls"><button type="button" disabled={finalStage === 0} onClick={() => { if (finalStage === 5) resetChampionReveal(); setFinalStage((stage) => stage - 1) }}>Indietro</button><span>{finalStage + 1} / 6</span><button type="button" disabled={finalStage === 5} onClick={() => { if (finalStage === 4) resetChampionReveal(); setFinalStage((stage) => stage + 1) }}>Avanti →</button></div>
       </section>}
       {screen === 'classifica' && <section className="screen-page leaderboard-page">
         <div className="leaderboard-top"><div><span className="eyebrow">LA LOTTA PER IL PODIO</span><h1>Classifiche<span>.</span></h1></div><button className="tv-button" type="button" onClick={() => void toggleTvMode()}>{tvMode ? 'Esci da TV' : '⛶ Modalità TV'}</button></div>
         <p>Adulti e junior giocano in due classifiche separate.</p>
         <div className="division-switch" role="group" aria-label="Tipo di classifica"><button className={division === 'adulti' ? 'active' : ''} type="button" onClick={() => setDivision('adulti')}>Adulti</button><button className={division === 'junior' ? 'active' : ''} type="button" onClick={() => setDivision('junior')}>Junior</button></div>
-        {game.leaderboard_hidden && (!isAdmin || tvMode) ? <p className="empty-card">La classifica è stata oscurata per la premiazione. Suspense!</p> : <>
+        {(game.presentation_active && !winnerNameVisible) || (game.leaderboard_hidden && (!isAdmin || tvMode)) ? <p className="empty-card">La classifica sarà svelata con la carta del vincitore. Suspense!</p> : <>
           {board.length > 0 && <div className={`podium podium-count-${Math.min(board.length, 3)}`} aria-label="Podio">
             {[1, 0, 2].filter((index) => board[index]).map((index) => <div className={`podium-place podium-place-${index + 1}`} key={board[index].id}>
               <span>{['🥇', '🥈', '🥉'][index]}</span><Avatar player={board[index]} photo={photos[board[index].id]} /><strong>{board[index].nickname}</strong><small>{board[index].holiday}</small><b>{rankings.totals.get(board[index].id) ?? 0} pt</b>
