@@ -16,7 +16,7 @@ type Feed = { id: string; kind: string; message: string; author_player_id: strin
 type AppNotification = { id: string; kind: string; message: string; screen: Screen; read_at: string | null; created_at: string }
 type Mission = { id: string; player_id: string; title: string; points: number; status: string; claim_note: string | null }
 type MissionTemplate = { id: string; title: string; points: number; division: Division | 'tutti'; active: boolean }
-type Game = { id: string; title: string; state: 'setup' | 'active' | 'finished'; practice_mode: boolean; official_started_at: string | null; jolly_expires_at: string | null; leaderboard_hidden: boolean; wheel_enabled: boolean; voting_state: 'not_started' | 'open' | 'closed' | 'revealed'; secrets_revealed: boolean; presentation_active: boolean }
+type Game = { id: string; title: string; state: 'setup' | 'active' | 'finished'; practice_mode: boolean; official_started_at: string | null; jolly_expires_at: string | null; leaderboard_hidden: boolean; wheel_enabled: boolean; voting_state: 'not_started' | 'open' | 'closed' | 'revealed'; secrets_revealed: boolean; presentation_active: boolean; whatsapp_group_url: string | null }
 type WheelOutcome = { id: string; title: string; action: string; points: number; weight: number; active: boolean }
 type WheelCredit = { player_id: string; remaining: number }
 type WheelSpin = { id: string; player_id: string; outcome_id: string; title: string; action: string; points: number; status: string; claim_note: string | null; created_at: string }
@@ -160,7 +160,7 @@ export default function LiveApp() {
     const currentGameId = allPlayers.find((p) => ids.includes(p.id))?.game_id
     if (!currentGameId) { setLoading(false); return }
     const [gameResult, rulesResult, reportsResult, reportAppealsResult, scoresResult, jokersResult, feedResult, missionsResult, missionTemplatesResult, adminResult, wheelOutcomesResult, wheelCreditsResult, wheelSpinsResult, flashChallengesResult, flashClaimsResult, flashMembersResult, voteCategoriesResult, myVotesResult, secretRulesResult, secretAwardsResult, outfitClaimsResult, notificationsResult] = await Promise.all([
-      supabase.from('games').select('id,title,state,practice_mode,official_started_at,jolly_expires_at,leaderboard_hidden,wheel_enabled,voting_state,secrets_revealed,presentation_active').eq('id', currentGameId).single(),
+      supabase.from('games').select('id,title,state,practice_mode,official_started_at,jolly_expires_at,leaderboard_hidden,wheel_enabled,voting_state,secrets_revealed,presentation_active,whatsapp_group_url').eq('id', currentGameId).single(),
       supabase.from('rules').select('id,game_id,category,title,points,once_per_player,min_interval_seconds,applies_to,active,jolly_cancellable').eq('game_id', currentGameId).order('category').order('title'),
       supabase.from('reports').select('id,reporter_player_id,target_player_id,rule_id,note,review_note,rejection_kind,evidence_path,status,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }),
       supabase.from('report_appeals').select('id,report_id,player_id,note,status,review_note,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }),
@@ -917,6 +917,20 @@ export default function LiveApp() {
         <input aria-label="Messaggio dell’annuncio" maxLength={400} placeholder="Il VAR ha qualcosa da dire…" value={announcement} onChange={(e) => setAnnouncement(e.target.value)} required />
         <button className="primary-button" disabled={busy} type="submit">Pubblica annuncio</button>
       </form>
+      <form className="simple-card admin-form" key={game.whatsapp_group_url ?? ''} onSubmit={(event) => {
+        event.preventDefault()
+        const link = String(new FormData(event.currentTarget).get('whatsapp_group_url') ?? '').trim()
+        if (link && !/^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]+$/.test(link)) { setError('Inserisci un link d’invito valido di WhatsApp.'); return }
+        void run(async () => {
+          const result = await supabase.from('games').update({ whatsapp_group_url: link || null }).eq('id', game.id)
+          if (result.error) throw result.error
+        }, link ? 'Link del gruppo aggiornato.' : 'Link del gruppo rimosso.')
+      }}>
+        <h2>Gruppo WhatsApp</h2>
+        <p>Il link è visibile solo agli invitati entrati nella partita. Se lo cambi su WhatsApp, aggiornalo anche qui.</p>
+        <input aria-label="Link d’invito del gruppo WhatsApp" name="whatsapp_group_url" type="url" defaultValue={game.whatsapp_group_url ?? ''} placeholder="https://chat.whatsapp.com/…" />
+        <button className="primary-button" disabled={busy} type="submit">Salva link del gruppo</button>
+      </form>
       <form className="simple-card admin-form" onSubmit={(event) => { event.preventDefault(); void run(async () => {
         const result = await supabase.rpc('grant_jolly', { p_player_id: jollyTarget })
         if (result.error) throw result.error
@@ -1076,6 +1090,7 @@ export default function LiveApp() {
         {activeOutfitClaim?.status === 'approved' ? <div className="outfit-status">👗 Outfit convalidato dal VAR · {pointsText(approvedOutfitPoints)} punti iniziali</div> : <button className="outfit-cta" type="button" onClick={() => openOutfit()}><span>👗</span><div><strong>{activeOutfitClaim?.status === 'pending' ? 'Outfit in attesa del VAR' : activeOutfitClaim?.status === 'rejected' ? 'Rivedi la tua checklist' : 'Dichiara il tuo outfit'}</strong><small>{activeOutfitClaim?.status === 'pending' ? `${pointsText(declaredOutfitPoints)} punti provvisori · puoi ancora correggere` : 'Seleziona gli elementi e calcola i punti iniziali'}</small></div><ChevronRight size={20} /></button>}
         <button className="profile-link" type="button" onClick={() => setScreen('profilo')}><UserRound size={18} /> Modifica foto e dati del profilo <ChevronRight size={17} /></button>
         <a className="guide-link" href="./guida.html" target="_blank" rel="noreferrer">📖 Come si gioca: guida rapida</a>
+        {game.whatsapp_group_url && <a className="whatsapp-group-link" href={game.whatsapp_group_url} target="_blank" rel="noopener noreferrer">💬 Apri il gruppo WhatsApp <ChevronRight size={18} /></a>}
         {!activePlayer.photo_path && <div className="photo-reminder"><strong>Manca la tua foto</strong><input type="file" accept="image/*" aria-label="Carica la foto profilo" onChange={(e) => { const file = e.target.files?.[0]; if (file) void run(() => uploadProfilePhoto(game.id, activePlayer.id, file), 'Foto caricata!') }} /></div>}
         <div className="section-title"><div><span className="eyebrow">IL TUO PIANO SEGRETO</span><h2>Missioni</h2></div><span className="round-count">{missions.filter((m) => m.player_id === activeId && m.status === 'approved').length} / {missions.filter((m) => m.player_id === activeId).length}</span></div>
         <div className="mission-list">{missions.filter((m) => m.player_id === activeId).length ? missions.filter((m) => m.player_id === activeId).map((mission, index) => <article className="mission" key={mission.id}><span className="mission-index">0{index + 1}</span><div><h3>{mission.title}</h3><span><LockKeyhole size={12} /> {mission.status === 'approved' ? 'Convalidata' : mission.status === 'claimed' ? 'In attesa del VAR' : mission.status === 'rejected' ? 'Rifiutata, puoi riprovare' : 'Solo tu puoi vederla'}</span>{game.state !== 'active' && ['assigned', 'rejected'].includes(mission.status) && <p className="mission-not-ready">Potrai segnalarla quando inizierà la prova o la partita.</p>}{game.state === 'active' && ['assigned', 'rejected'].includes(mission.status) && <form className="mission-claim-form" onSubmit={(event) => {
@@ -1262,6 +1277,7 @@ export default function LiveApp() {
         })}><span className="notification-emoji">{notificationEmoji(item.kind)}</span><span className="notification-copy"><small>{new Date(item.created_at).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</small><strong>{item.message}</strong></span><ChevronRight size={17} /></button>) : <p className="empty-card">Nessuna notifica per ora. La festa deve ancora scaldarsi.</p>}</div>
       </section>}
       {screen === 'feed' && <section className="screen-page"><span className="eyebrow">NESSUNO È AL SICURO</span><h1>Feed della<br />vergogna<span>.</span></h1><p>Eventi del gioco e messaggi degli invitati.</p>
+        {game.whatsapp_group_url && <a className="whatsapp-group-link" href={game.whatsapp_group_url} target="_blank" rel="noopener noreferrer">💬 Apri il gruppo WhatsApp <ChevronRight size={18} /></a>}
         {activePlayer && <form className="feed-compose simple-card" onSubmit={(event) => { event.preventDefault(); void run(async () => {
           const result = await supabase.rpc('post_feed_message', { p_player_id: activeId, p_message: feedDraft })
           if (result.error) throw result.error
