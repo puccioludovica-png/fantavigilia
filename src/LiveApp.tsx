@@ -49,6 +49,26 @@ const reportCategories = [
 const inviteFromLink = () => new URLSearchParams(window.location.hash.slice(1))
 const codeFromLink = inviteFromLink().get('code')?.toUpperCase() ?? ''
 const initialClock = Date.now()
+type SoundCue = 'bonus' | 'malus' | 'notice' | 'wheel-start' | 'wheel-end' | 'winner'
+
+function scheduleSound(context: AudioContext, cue: SoundCue) {
+  if (context.state !== 'running') return
+  const notes: Record<SoundCue, number[]> = {
+    bonus: [523, 659], malus: [392, 294], notice: [659], 'wheel-start': [440], 'wheel-end': [740, 880], winner: [523, 659, 784, 1047],
+  }
+  notes[cue].forEach((frequency, index) => {
+    const oscillator = context.createOscillator()
+    const gain = context.createGain()
+    const start = context.currentTime + index * 0.11
+    oscillator.type = cue === 'malus' ? 'sine' : 'triangle'
+    oscillator.frequency.value = frequency
+    gain.gain.setValueAtTime(0.001, start)
+    gain.gain.exponentialRampToValueAtTime(0.035, start + 0.018)
+    gain.gain.exponentialRampToValueAtTime(0.001, start + 0.17)
+    oscillator.connect(gain); gain.connect(context.destination)
+    oscillator.start(start); oscillator.stop(start + 0.18)
+  })
+}
 
 function Avatar({ player, photo }: { player: Player; photo?: string }) {
   return photo
@@ -87,6 +107,8 @@ export default function LiveApp() {
   const [feed, setFeed] = useState<Feed[]>([])
   const [notifications, setNotifications] = useState<AppNotification[]>([])
   const [notificationToast, setNotificationToast] = useState<AppNotification | null>(null)
+  const [scoreFlash, setScoreFlash] = useState<{ id: string; playerId: string; delta: number } | null>(null)
+  const [soundEnabled, setSoundEnabled] = useState(() => { try { return window.localStorage.getItem('fv-sound') === 'on' } catch { return false } })
   const [missions, setMissions] = useState<Mission[]>([])
   const [missionTemplates, setMissionTemplates] = useState<MissionTemplate[]>([])
   const [wheelOutcomes, setWheelOutcomes] = useState<WheelOutcome[]>([])
@@ -98,7 +120,6 @@ export default function LiveApp() {
   const [wheelSpinning, setWheelSpinning] = useState(false)
   const [spinningSpinId, setSpinningSpinId] = useState<string | null>(null)
   const [wheelResult, setWheelResult] = useState<WheelSpin | null>(null)
-  const [wheelSound, setWheelSound] = useState(false)
   const [flashChallenges, setFlashChallenges] = useState<FlashChallenge[]>([])
   const [flashClaims, setFlashClaims] = useState<FlashClaim[]>([])
   const [flashMembers, setFlashMembers] = useState<FlashMember[]>([])
@@ -140,19 +161,47 @@ export default function LiveApp() {
   const photosCache = useRef<Record<string, { url: string; expiresAt: number }>>({})
   const evidenceCache = useRef<Record<string, { url: string; expiresAt: number }>>({})
   const newestNotificationRef = useRef<string | null>(null)
+  const activeIdRef = useRef(activeId)
+  const scoreFocusRef = useRef<{ playerId: string; createdAt: string } | null>(null)
+  const soundEnabledRef = useRef(soundEnabled)
+  const audioContextRef = useRef<AudioContext | null>(null)
+  const lastNoticeSoundRef = useRef(0)
+
+  const playCue = useCallback((cue: SoundCue) => {
+    if (!soundEnabledRef.current || document.visibilityState !== 'visible') return
+    if (cue === 'notice') {
+      if (Date.now() - lastNoticeSoundRef.current < 1200) return
+      lastNoticeSoundRef.current = Date.now()
+    }
+    try {
+      const context = audioContextRef.current ?? new AudioContext()
+      audioContextRef.current = context
+      if (context.state === 'suspended') void context.resume().then(() => { if (soundEnabledRef.current) scheduleSound(context, cue) }).catch(() => undefined)
+      else scheduleSound(context, cue)
+    } catch { /* Il suono è facoltativo e alcuni browser lo bloccano. */ }
+  }, [])
+
+  function changeSound(enabled: boolean) {
+    soundEnabledRef.current = enabled
+    setSoundEnabled(enabled)
+    try { window.localStorage.setItem('fv-sound', enabled ? 'on' : 'off') } catch { /* La preferenza resta valida fino alla chiusura. */ }
+    if (enabled) playCue('bonus')
+    else if (audioContextRef.current?.state === 'running') void audioContextRef.current.suspend()
+  }
 
   const refresh = useCallback(async () => {
     if (!isConfigured) { setLoading(false); return }
     const session = await supabase.auth.getSession()
     if (session.error) throw session.error
     if (!session.data.session) {
+      scoreFocusRef.current = null; setScoreFlash(null)
       setGame(null); setPlayers([]); setOwnedIds([]); setNotifications([]); newestNotificationRef.current = null; setLoading(false); return
     }
     const controls = await supabase.from('player_controls').select('player_id')
     if (controls.error) throw controls.error
     const ids = (controls.data ?? []).map((item) => item.player_id as string)
     setOwnedIds(ids)
-    if (!ids.length) { setGame(null); setLoading(false); return }
+    if (!ids.length) { scoreFocusRef.current = null; setGame(null); setLoading(false); return }
 
     const playerResult = await supabase.from('players').select('id,game_id,nickname,holiday,division,photo_path')
     if (playerResult.error) throw playerResult.error
@@ -206,12 +255,21 @@ export default function LiveApp() {
       }
       setEvidenceUrls(Object.fromEntries(withPhotos.map((report) => [report.id, evidenceCache.current[report.evidence_path!]?.url ?? ''])))
     } else setEvidenceUrls({})
-    setScores(scoresResult.data as Score[])
+    const nextScores = scoresResult.data as Score[]
+    const focusId = ids.includes(activeIdRef.current) ? activeIdRef.current : ids[0]
+    const newestScore = nextScores.find((entry) => entry.player_id === focusId && entry.visibility === 'public')
+    const previousScore = scoreFocusRef.current
+    const samePlayer = previousScore?.playerId === focusId
+    const scoreChanged = Boolean(samePlayer && newestScore && newestScore.created_at > previousScore.createdAt)
+    if (!samePlayer || (newestScore?.created_at ?? '') >= previousScore.createdAt) scoreFocusRef.current = { playerId: focusId, createdAt: newestScore?.created_at ?? '' }
+    if (scoreChanged && newestScore) { setScoreFlash({ id: newestScore.id, playerId: focusId, delta: newestScore.delta }); playCue(newestScore.delta > 0 ? 'bonus' : 'malus') }
+    setScores(nextScores)
     setJokers(jokersResult.data as Joker[])
     setFeed(feedResult.data as Feed[])
     const nextNotifications = notificationsResult.data as AppNotification[]
     if (newestNotificationRef.current !== null && nextNotifications[0] && nextNotifications[0].id !== newestNotificationRef.current && !nextNotifications[0].read_at) {
       setNotificationToast(nextNotifications[0])
+      if (!scoreChanged) playCue('notice')
     }
     newestNotificationRef.current = nextNotifications[0]?.id ?? ''
     setNotifications(nextNotifications)
@@ -244,7 +302,7 @@ export default function LiveApp() {
     }
     setPhotos(Object.fromEntries(allPlayers.map((p) => [p.id, p.photo_path ? photosCache.current[p.photo_path]?.url ?? '' : ''])))
     setLoading(false)
-  }, [])
+  }, [playCue])
 
   useEffect(() => {
     refresh().catch((err) => { setError(messageFrom(err)); setLoading(false) })
@@ -269,6 +327,18 @@ export default function LiveApp() {
     const timer = window.setInterval(() => setClockNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
   }, [])
+
+  useEffect(() => { activeIdRef.current = activeId }, [activeId])
+
+  useEffect(() => () => { if (audioContextRef.current) void audioContextRef.current.close() }, [])
+
+  useEffect(() => {
+    if (!scoreFlash) return
+    const timer = window.setTimeout(() => setScoreFlash(null), 1600)
+    return () => window.clearTimeout(timer)
+  }, [scoreFlash])
+
+  useEffect(() => { if (finalStage === 5 && game?.presentation_active) playCue('winner') }, [finalStage, game?.presentation_active, playCue])
 
   useEffect(() => {
     if (!notificationToast) return
@@ -375,25 +445,10 @@ export default function LiveApp() {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  function wheelChime(frequency: number) {
-    if (!wheelSound) return
-    try {
-      const context = new AudioContext()
-      const oscillator = context.createOscillator()
-      const gain = context.createGain()
-      oscillator.type = 'triangle'; oscillator.frequency.value = frequency
-      gain.gain.setValueAtTime(0.08, context.currentTime)
-      gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.3)
-      oscillator.connect(gain); gain.connect(context.destination)
-      oscillator.start(); oscillator.stop(context.currentTime + 0.3)
-      window.setTimeout(() => { void context.close() }, 500)
-    } catch { /* Il suono è facoltativo. */ }
-  }
-
   async function spinWheel() {
     if (!activePlayer || wheelSpinning || busy || wheelRemaining < 1) return
     setBusy(true); setWheelSpinning(true); setWheelResult(null); setError('')
-    wheelChime(440)
+    playCue('wheel-start')
     try {
       const result = await supabase.rpc('spin_wheel', { p_player_id: activePlayer.id })
       if (result.error) throw result.error
@@ -405,7 +460,7 @@ export default function LiveApp() {
       const center = segment ? (segment.start + segment.end) / 2 : 0
       setWheelRotation((previous) => previous + 2160 + ((360 - ((previous + center) % 360)) % 360))
       await refresh()
-      window.setTimeout(() => { setWheelSpinning(false); setSpinningSpinId(null); setWheelResult(spin); wheelChime(740) }, 4400)
+      window.setTimeout(() => { setWheelSpinning(false); setSpinningSpinId(null); setWheelResult(spin); playCue('wheel-end') }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 350 : 4400)
     } catch (err) { setError(messageFrom(err)); setWheelSpinning(false); setSpinningSpinId(null) }
     finally { setBusy(false) }
   }
@@ -1079,14 +1134,14 @@ export default function LiveApp() {
       {error && <p className="form-error" role="alert">{error}</p>}
       {notice && <p className="form-notice" role="status">{notice}</p>}
       {game.practice_mode && <div className="practice-banner" role="status">🧪 MODALITÀ PROVA · I punti saranno azzerati prima della partita ufficiale</div>}
-      {notificationToast && !(screen === 'ruota' && notificationToast.kind === 'wheel') && <button className="notification-toast" type="button" onClick={() => { setNotificationToast(null); setScreen('notifiche') }}><span>{notificationEmoji(notificationToast.kind)}</span><strong>{notificationToast.message}</strong><ChevronRight size={18} /></button>}
+      {notificationToast && !(screen === 'ruota' && notificationToast.kind === 'wheel') && <button className="notification-toast" key={notificationToast.id} type="button" onClick={() => { setNotificationToast(null); setScreen('notifiche') }}><span>{notificationEmoji(notificationToast.kind)}</span><strong>{notificationToast.message}</strong><ChevronRight size={18} /></button>}
       {screen === 'gioca' && activePlayer && <>
         <section className="party-hero"><span className="hero-kicker"><span className="hero-dot" /> 24 DICEMBRE · {game.practice_mode ? 'PROVA GENERALE' : game.state === 'active' ? 'PARTITA IN CORSO' : game.state === 'setup' ? 'IN ATTESA DEL VIA' : 'PARTITA CONCLUSA'}</span><h1>Tutte le feste.<br /><em>Tranne una.</em></h1><p>La serata in cui ogni festività ha qualcosa da dimostrare.</p><span className="hero-spark hero-spark-a" aria-hidden="true">✳</span></section>
         {activeFlashes.length > 0 && <button className="flash-alert" type="button" onClick={() => setScreen('lampo')}><span>⚡</span><div><strong>Bonus Lampo attivo!</strong><small>{activeFlashes[0].title} · {flashTimeText(activeFlashes[0])}</small></div><ChevronRight size={20} /></button>}
         {game.voting_state !== 'not_started' && <button className="vote-alert" type="button" onClick={() => setScreen('vota')}><span>🗳️</span><div><strong>{game.voting_state === 'open' ? 'Votazioni aperte' : game.voting_state === 'revealed' ? 'Premi svelati' : 'Votazioni chiuse'}</strong><small>{game.voting_state === 'open' ? 'Scegli i tuoi preferiti' : 'Scopri i premi speciali'}</small></div><ChevronRight size={20} /></button>}
         {game.presentation_active && <button className="final-alert" type="button" onClick={() => { setFinalStage(0); setScreen('finale') }}><span>👑</span><div><strong>Premiazione finale</strong><small>Il vincitore sta per essere proclamato</small></div><ChevronRight size={20} /></button>}
         {ownedIds.length > 1 && <div className="profile-switch"><label htmlFor="profile-select">Profilo attivo</label><select id="profile-select" value={activeId} onChange={(e) => setActiveId(e.target.value)}>{players.filter((p) => ownedIds.includes(p.id)).map((p) => <option value={p.id} key={p.id}>{p.nickname} · {p.division}</option>)}</select></div>}
-        <section className="score-card"><div className="identity"><Avatar player={activePlayer} photo={photos[activePlayer.id]} /><div><span className="eyebrow">IL TUO PERSONAGGIO</span><h2>{activePlayer.nickname}</h2><p>{activePlayer.holiday} · {activePlayer.division === 'junior' ? 'Junior' : 'Adulti'}</p></div><span className="identity-rank">{activeRank}°</span></div><div className="score-top"><div><span className="eyebrow">PUNTEGGIO</span><strong>{activeScore} <small>pt</small></strong></div><span className="score-shift">{game.leaderboard_hidden ? 'Classifica oscurata' : `${rankings[activePlayer.division].length} giocatori`}</span></div></section>
+        <section className={`score-card ${scoreFlash?.playerId === activeId ? scoreFlash.delta > 0 ? 'score-card--up' : 'score-card--down' : ''}`}><div className="identity"><Avatar player={activePlayer} photo={photos[activePlayer.id]} /><div><span className="eyebrow">IL TUO PERSONAGGIO</span><h2>{activePlayer.nickname}</h2><p>{activePlayer.holiday} · {activePlayer.division === 'junior' ? 'Junior' : 'Adulti'}</p></div><span className="identity-rank">{activeRank}°</span></div><div className="score-top"><div><span className="eyebrow">PUNTEGGIO</span><strong>{activeScore} <small>pt</small></strong></div><span className="score-shift">{game.leaderboard_hidden ? 'Classifica oscurata' : `${rankings[activePlayer.division].length} giocatori`}</span></div>{scoreFlash?.playerId === activeId && <span className={`score-float ${scoreFlash.delta > 0 ? 'positive' : 'negative'}`} key={scoreFlash.id} aria-live="polite">{pointsText(scoreFlash.delta)} pt</span>}</section>
         {activeOutfitClaim?.status === 'approved' ? <div className="outfit-status">👗 Outfit convalidato dal VAR · {pointsText(approvedOutfitPoints)} punti iniziali</div> : <button className="outfit-cta" type="button" onClick={() => openOutfit()}><span>👗</span><div><strong>{activeOutfitClaim?.status === 'pending' ? 'Outfit in attesa del VAR' : activeOutfitClaim?.status === 'rejected' ? 'Rivedi la tua checklist' : 'Dichiara il tuo outfit'}</strong><small>{activeOutfitClaim?.status === 'pending' ? `${pointsText(declaredOutfitPoints)} punti provvisori · puoi ancora correggere` : 'Seleziona gli elementi e calcola i punti iniziali'}</small></div><ChevronRight size={20} /></button>}
         <button className="profile-link" type="button" onClick={() => setScreen('profilo')}><UserRound size={18} /> Modifica foto e dati del profilo <ChevronRight size={17} /></button>
         <a className="guide-link" href="./guida.html" target="_blank" rel="noreferrer">📖 Come si gioca: guida rapida</a>
@@ -1130,6 +1185,7 @@ export default function LiveApp() {
           <p>La foto attuale resta visibile finché non ne scegli un’altra.</p>
           <button className="primary-button" type="submit" disabled={busy}>Salva le modifiche</button>
         </form>
+        <section className="simple-card sound-settings"><h2>Effetti della festa</h2><label><input type="checkbox" checked={soundEnabled} onChange={(event) => changeSound(event.target.checked)} /> Suoni attivi</label><p>Un breve suono per punti, avvisi e Ruota. Puoi disattivarlo quando vuoi.</p></section>
         <button className="outfit-cta" type="button" onClick={() => openOutfit()}><span>👗</span><div><strong>Checklist dell’outfit</strong><small>{activeOutfitClaim?.status === 'approved' ? `${pointsText(approvedOutfitPoints)} punti convalidati` : 'Dichiara gli elementi e vedi il totale provvisorio'}</small></div><ChevronRight size={20} /></button>
         <button className="text-button" type="button" disabled={busy} onClick={() => void run(async () => {
           const result = await supabase.auth.signOut()
@@ -1178,7 +1234,7 @@ export default function LiveApp() {
           </div>
           <span className="wheel-hub" aria-hidden="true">✦</span>
         </div>
-        <div className="wheel-controls"><strong>{wheelRemaining} giro/i disponibili</strong><button className="primary-button" type="button" disabled={busy || wheelSpinning || game.state !== 'active' || !game.wheel_enabled || totalWheelWeight < 1 || wheelRemaining < 1} onClick={() => void spinWheel()}>{wheelSpinning ? 'La Ruota gira…' : 'Gira la Ruota'}</button><label><input type="checkbox" checked={wheelSound} onChange={(event) => setWheelSound(event.target.checked)} /> Effetti sonori</label></div>
+        <div className="wheel-controls"><strong>{wheelRemaining} giro/i disponibili</strong><button className="primary-button" type="button" disabled={busy || wheelSpinning || game.state !== 'active' || !game.wheel_enabled || totalWheelWeight < 1 || wheelRemaining < 1} onClick={() => void spinWheel()}>{wheelSpinning ? 'La Ruota gira…' : 'Gira la Ruota'}</button><label><input type="checkbox" checked={soundEnabled} onChange={(event) => changeSound(event.target.checked)} /> Effetti sonori</label></div>
         {displayedWheelResult && <div className="wheel-result" role="status"><span>🎰 RISULTATO</span><h2>{displayedWheelResult.title}</h2><p>{displayedWheelResult.status === 'offered' ? 'Completa la sfida, poi inviala al VAR qui sotto.' : displayedWheelResult.status === 'pending' ? 'Sfida inviata: attendi il VAR.' : displayedWheelResult.status === 'rejected' ? 'Sfida non convalidata.' : displayedWheelResult.action === 'challenge' && displayedWheelResult.status === 'approved' ? `${pointsText(displayedWheelResult.points)} punti convalidati.` : displayedWheelResult.points ? `${pointsText(displayedWheelResult.points)} punti applicati.` : 'Risultato registrato nello storico.'}</p></div>}
         {visibleWheelSpins.some((spin) => spin.player_id === activeId && spin.status === 'offered') && <section className="simple-card"><h2>Le tue sfide da completare</h2>{visibleWheelSpins.filter((spin) => spin.player_id === activeId && spin.status === 'offered').map((spin) => <form className="wheel-claim-form" key={spin.id} onSubmit={(event) => {
           event.preventDefault()
