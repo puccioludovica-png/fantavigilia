@@ -46,7 +46,6 @@ const feedShareText = (event: Feed, author?: Player) => {
 }
 const notificationEmoji = (kind: string) => ({ announcement: '📣', flash: '⚡', vote: '🗳️', wheel: '🎰', final: '👑', outfit: '👗', mission: '🔒', var: '🐍', game: '🎉' })[kind as 'announcement'] ?? '🔔'
 const reportCategories = [
-  { id: 'outfit', label: '👗 Outfit' },
   { id: 'parole', label: '💬 Parole e frasi' },
   { id: 'comportamenti', label: '🎭 Comportamenti' },
   { id: 'speciale', label: '✨ Speciali' },
@@ -446,8 +445,8 @@ export default function LiveApp() {
     : entry.source_type === 'wheel' ? wheelSpins.find((spin) => spin.id === entry.source_id)?.title ?? 'Ruota della Sfortuna'
       : entry.source_type === 'outfit' ? 'Outfit' : entry.source_type === 'appeal' ? 'Contestazione VAR' : entry.source_type === 'manual' ? 'Correzione VAR' : 'Malus ' + entry.source_type
   const target = players.find((p) => p.id === targetId)
-  const selectedRule = rules.find((rule) => rule.id === ruleId)
-  const reportRules = rules.filter((rule) => rule.active)
+  const reportRules = rules.filter((rule) => rule.active && rule.category !== 'outfit')
+  const selectedRule = reportRules.find((rule) => rule.id === ruleId)
   const activeOutcomes = wheelOutcomes.filter((outcome) => outcome.active)
   const totalWheelWeight = activeOutcomes.reduce((sum, outcome) => sum + outcome.weight, 0)
   const wheelSegments = activeOutcomes.map((outcome, index) => {
@@ -1380,7 +1379,7 @@ export default function LiveApp() {
       </section>}
       {screen === 'var' && <section className="screen-page">
         <span className="eyebrow">VEDI, SEGNALA, SORRIDI</span><h1>Chiama<br />il VAR<span>.</span></h1>
-        <p>Una segnalazione per episodio. Il VAR decide e aggiorna i punti.</p>
+        <p>Una segnalazione per episodio. Il VAR decide e aggiorna i punti. Gli elementi dell’outfit si dichiarano nella checklist iniziale.</p>
         <form className="var-form" onSubmit={(event) => {
           event.preventDefault()
           if (!activePlayer) return
@@ -1409,8 +1408,8 @@ export default function LiveApp() {
             if (selectedRule && nextTarget && !['tutti', nextTarget.division].includes(selectedRule.applies_to)) setRuleId('')
           }} required><option value="">Seleziona un invitato</option>{players.filter((player) => !ownedIds.includes(player.id)).map((player) => <option value={player.id} key={player.id}>{player.nickname} · {player.division}</option>)}</select>
           <label htmlFor="rule">Bonus o malus da segnalare</label>
-          <p className="report-rule-help">Apri il menu per vedere tutte le regole e i relativi punti. Le voci non valide per l’invitato scelto restano visibili ma non selezionabili.</p>
-          <select id="rule" value={ruleId} onChange={(event) => setRuleId(event.target.value)} required><option value="">Scegli dall’elenco completo</option>{reportCategories.map((category) => {
+          <p className="report-rule-help">Apri il menu per vedere i bonus e i malus segnalabili. Le voci non valide per l’invitato scelto restano visibili ma non selezionabili.</p>
+          <select id="rule" value={ruleId} onChange={(event) => setRuleId(event.target.value)} required><option value="">Scegli una regola</option>{reportCategories.map((category) => {
             const categoryRules = reportRules.filter((rule) => rule.category === category.id)
             return categoryRules.length ? <optgroup label={category.label} key={category.id}>{categoryRules.map((rule) => <option value={rule.id} key={rule.id} disabled={Boolean(target && !['tutti', target.division].includes(rule.applies_to))}>{pointsText(rule.points)} pt · {rule.title}</option>)}</optgroup> : null
           })}</select>
