@@ -38,6 +38,12 @@ const messageFrom = (error: unknown) => {
   return 'Si è verificato un errore. Riprova tra poco.'
 }
 const pointsText = (points: number) => `${points > 0 ? '+' : ''}${points}`
+const feedShareText = (event: Feed, author?: Player) => {
+  const heading = event.kind === 'player'
+    ? `${author?.nickname ?? 'Un invitato'} ha scritto sul feed:`
+    : 'È successo sul feed di FantaVigilia:'
+  return `🎭 ${heading}\n“${event.message.trim()}”\n\nApri la partita: https://puccioludovica-png.github.io/fantavigilia/`
+}
 const notificationEmoji = (kind: string) => ({ announcement: '📣', flash: '⚡', vote: '🗳️', wheel: '🎰', final: '👑', outfit: '👗', mission: '🔒', var: '🐍', game: '🎉' })[kind as 'announcement'] ?? '🔔'
 const reportCategories = [
   { id: 'outfit', label: '👗 Outfit' },
@@ -552,14 +558,9 @@ export default function LiveApp() {
     finally { setBusy(false) }
   }
 
-  async function shareFeedEvent(message: string) {
-    const text = `🎉 FantaVigilia\n${message}\nApri la partita: https://puccioludovica-png.github.io/fantavigilia/`
-    try {
-      if (navigator.share) await navigator.share({ text })
-      else window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer')
-    } catch (err) {
-      if (!(err instanceof DOMException && err.name === 'AbortError')) setError(messageFrom(err))
-    }
+  function shareFeedEvent(event: Feed, author?: Player) {
+    const url = `https://wa.me/?text=${encodeURIComponent(feedShareText(event, author))}`
+    window.open(url, '_blank', 'noopener,noreferrer')
   }
 
   function renderQuickVar() {
@@ -1364,13 +1365,13 @@ export default function LiveApp() {
           <textarea id="feed-message" value={feedDraft} onChange={(event) => setFeedDraft(event.target.value)} maxLength={280} minLength={2} placeholder="Racconta un momento della festa…" required />
           <button className="primary-button" type="submit" disabled={busy || feedDraft.trim().length < 2}>Pubblica</button>
         </form>}
-        <p className="feed-share-help">📲 Per avvisare il gruppo, tocca “Condividi su WhatsApp” e scegli il gruppo della festa.</p>
+        <p className="feed-share-help">📲 Per avvisare il gruppo, tocca “Condividi su WhatsApp”, scegli il gruppo della festa e premi Invia. Il messaggio contiene già il nome di chi ha scritto.</p>
         <div className="feed-list">{feed.length ? feed.map((event) => {
           const author = players.find((player) => player.id === event.author_player_id)
           return <article key={event.id}><span className={`feed-chip ${event.kind === 'jolly' ? 'drama' : 'good'}`}>{event.kind === 'player' ? '💬' : event.kind === 'jolly' ? '🃏' : '★'}</span><div>
             <small>{new Date(event.created_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}{author ? ` · ${author.nickname}` : ''}{event.visibility === 'hidden' ? ' · Nascosto' : ''}</small>
             <h2>{event.message}</h2>
-            {event.visibility === 'public' && <div className="feed-actions"><button type="button" onClick={() => void shareFeedEvent(author ? `${author.nickname}: ${event.message}` : event.message)}>Condividi su WhatsApp</button>{isAdmin && event.kind === 'player' && <button type="button" disabled={busy} onClick={() => void run(async () => {
+            {event.visibility === 'public' && <div className="feed-actions"><button type="button" onClick={() => shareFeedEvent(event, author)}>Condividi su WhatsApp</button>{isAdmin && event.kind === 'player' && <button type="button" disabled={busy} onClick={() => void run(async () => {
               const result = await supabase.rpc('hide_feed_message', { p_event_id: event.id })
               if (result.error) throw result.error
             }, 'Messaggio nascosto agli invitati.')}>Nascondi</button>}</div>}
