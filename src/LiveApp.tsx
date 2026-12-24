@@ -16,7 +16,7 @@ type Feed = { id: string; kind: string; message: string; author_player_id: strin
 type AppNotification = { id: string; kind: string; message: string; screen: Screen; read_at: string | null; created_at: string }
 type Mission = { id: string; player_id: string; title: string; points: number; status: string; claim_note: string | null }
 type MissionTemplate = { id: string; title: string; points: number; division: Division | 'tutti'; active: boolean }
-type Game = { id: string; title: string; state: 'setup' | 'active' | 'finished'; practice_mode: boolean; official_started_at: string | null; jolly_expires_at: string | null; leaderboard_hidden: boolean; wheel_enabled: boolean; voting_state: 'not_started' | 'open' | 'closed' | 'revealed'; secrets_revealed: boolean; presentation_active: boolean; whatsapp_group_url: string | null }
+type Game = { id: string; title: string; state: 'setup' | 'active' | 'finished'; official_started_at: string | null; jolly_expires_at: string | null; leaderboard_hidden: boolean; wheel_enabled: boolean; voting_state: 'not_started' | 'open' | 'closed' | 'revealed'; secrets_revealed: boolean; presentation_active: boolean; whatsapp_group_url: string | null }
 type WheelOutcome = { id: string; title: string; action: string; points: number; weight: number; active: boolean }
 type WheelCredit = { player_id: string; remaining: number }
 type WheelSpin = { id: string; player_id: string; outcome_id: string; title: string; action: string; points: number; status: string; claim_note: string | null; created_at: string }
@@ -108,7 +108,6 @@ export default function LiveApp() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [confirmReset, setConfirmReset] = useState(false)
   const [screen, setScreen] = useState<Screen>('gioca')
   const [division, setDivision] = useState<Division>('adulti')
   const [game, setGame] = useState<Game | null>(null)
@@ -251,7 +250,7 @@ export default function LiveApp() {
     const currentGameId = allPlayers.find((p) => ids.includes(p.id))?.game_id
     if (!currentGameId) { setLoading(false); return }
     const [gameResult, rulesResult, reportsResult, reportAppealsResult, scoresResult, jokersResult, feedResult, missionsResult, missionTemplatesResult, adminResult, wheelOutcomesResult, wheelCreditsResult, wheelSpinsResult, flashChallengesResult, flashClaimsResult, flashMembersResult, voteCategoriesResult, myVotesResult, secretRulesResult, secretAwardsResult, outfitClaimsResult, notificationsResult] = await Promise.all([
-      supabase.from('games').select('id,title,state,practice_mode,official_started_at,jolly_expires_at,leaderboard_hidden,wheel_enabled,voting_state,secrets_revealed,presentation_active,whatsapp_group_url').eq('id', currentGameId).single(),
+      supabase.from('games').select('id,title,state,official_started_at,jolly_expires_at,leaderboard_hidden,wheel_enabled,voting_state,secrets_revealed,presentation_active,whatsapp_group_url').eq('id', currentGameId).single(),
       supabase.from('rules').select('id,game_id,category,title,points,once_per_player,min_interval_seconds,applies_to,active,jolly_cancellable').eq('game_id', currentGameId).order('category').order('title'),
       supabase.from('reports').select('id,reporter_player_id,target_player_id,rule_id,note,review_note,rejection_kind,evidence_path,status,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }),
       supabase.from('report_appeals').select('id,report_id,player_id,note,status,review_note,created_at').eq('game_id', currentGameId).order('created_at', { ascending: false }),
@@ -466,20 +465,6 @@ export default function LiveApp() {
     finally { setBusy(false) }
   }
 
-  async function resetPracticeAndEvidence() {
-    if (!game) return
-    const evidencePaths = [...new Set(reports.map((report) => report.evidence_path).filter((path): path is string => Boolean(path)))]
-    const reset = await supabase.rpc('reset_test_data', { p_game_id: game.id })
-    if (reset.error) throw reset.error
-    setConfirmReset(false)
-    for (let index = 0; index < evidencePaths.length; index += 50) {
-      const removed = await supabase.storage.from('report-evidence').remove(evidencePaths.slice(index, index + 50))
-      if (removed.error) throw new Error('Prova azzerata, ma alcune foto VAR di prova non sono state eliminate. Contatta l’organizzatrice.')
-    }
-    setNotificationToast(null)
-    newestNotificationRef.current = null
-  }
-
   function openOutfit(playerId = activeId) {
     setOutfitSelection(outfitClaims.find((claim) => claim.player_id === playerId)?.declared_rule_ids ?? [])
     setScreen('outfit')
@@ -635,14 +620,9 @@ export default function LiveApp() {
       <p>Qui prepari regole, Ruota, missioni e finale. Per le segnalazioni apri le verifiche rapide.</p>
       <button className="quick-var-other" type="button" onClick={() => setScreen('verifiche')}>Apri verifiche VAR <strong>{reports.filter((report) => report.status === 'pending').length}</strong><ChevronRight size={18} /></button>
       <section className="simple-card">
-        <h2>Partita</h2><p>Stato: <strong>{game.practice_mode ? game.state === 'active' ? 'Prova in corso' : 'Prova conclusa' : game.state === 'setup' ? 'In preparazione' : game.state === 'active' ? 'Partita ufficiale in corso' : 'Partita conclusa'}</strong></p>
-        {adminRole === 'owner' && game.state === 'setup' && (scores.length > 0 || outfitClaims.length > 0 || missions.length > 0 || reports.length > 0) && <p>Le attività già inserite entreranno nella prova. Quando azzererai la prova, saranno cancellati punti, outfit dichiarati, missioni e segnalazioni; profili e foto resteranno.</p>}
+        <h2>Partita</h2><p>Stato: <strong>{game.state === 'setup' ? 'In preparazione' : game.state === 'active' ? 'Partita ufficiale in corso' : 'Partita conclusa'}</strong></p>
         <div className="admin-actions">
           {adminRole === 'owner' && game.state === 'setup' && !game.official_started_at && <>
-            <button type="button" disabled={busy} onClick={() => void run(async () => {
-              const result = await supabase.rpc('start_practice', { p_game_id: game.id })
-              if (result.error) throw result.error
-            }, 'Prova generale avviata. Potrai azzerarla dal pannello.')}>Avvia prova</button>
             <button type="button" disabled={busy} onClick={() => {
               if (window.prompt('Per avviare la partita ufficiale scrivi PARTITA. Dopo il via non potrai azzerare i punti.') === 'PARTITA') void run(async () => {
                 const result = await supabase.rpc('start_official_game', { p_game_id: game.id })
@@ -655,11 +635,11 @@ export default function LiveApp() {
             if (result.error) throw result.error
           })}>{game.leaderboard_hidden ? 'Mostra classifica' : 'Oscura classifica'}</button>
           <button type="button" disabled={busy || game.state !== 'active'} onClick={() => {
-            if (window.confirm(game.practice_mode ? 'Concludere la simulazione? Potrai ancora azzerarla.' : 'Concludere definitivamente la partita?')) void run(async () => {
+            if (window.confirm('Concludere definitivamente la partita?')) void run(async () => {
               const result = await supabase.rpc('finish_game', { p_game_id: game.id })
               if (result.error) throw result.error
-            }, game.practice_mode ? 'Prova conclusa.' : 'Partita conclusa.')
-          }}>{game.practice_mode ? 'Concludi prova' : 'Concludi partita'}</button>
+            }, 'Partita conclusa.')
+          }}>Concludi partita</button>
           <button type="button" disabled={busy || game.presentation_active || game.state !== 'finished' || game.voting_state !== 'revealed' || !game.secrets_revealed} onClick={() => void run(async () => {
             const result = await supabase.rpc('start_presentation', { p_game_id: game.id })
             if (result.error) throw result.error
@@ -723,7 +703,7 @@ export default function LiveApp() {
       </section>
       <section className="simple-card">
         <h2>Missioni segrete</h2>
-        <p>Assegna tre missioni casuali a ogni profilo quando gli invitati sono entrati. Ogni giocatore vede solo le proprie. Se vuoi simulare la serata, avvia prima la modalità prova: l’azzeramento cancellerà le missioni di test.</p>
+        <p>Assegna tre missioni casuali a ogni profilo quando gli invitati sono entrati. Ogni giocatore vede solo le proprie.</p>
         {players.some((player) => !missions.some((mission) => mission.player_id === player.id)) && <button className="primary-button admin-bulk-button" type="button" disabled={busy} onClick={() => void run(async () => {
           const result = await supabase.rpc('assign_missions_to_all', { p_game_id: game.id })
           if (result.error) throw result.error
@@ -1115,18 +1095,6 @@ export default function LiveApp() {
         <label className="check-row"><input name="jolly" type="checkbox" defaultChecked />Se è un malus, annullabile con Jolly</label>
         <button className="primary-button" disabled={busy} type="submit">Aggiungi regola</button>
       </form>
-      {adminRole === 'owner' && !game.official_started_at && (game.state === 'setup' || game.practice_mode) && <section className="simple-card danger-card">
-        <h2>{game.practice_mode ? 'Termina e azzera la prova' : 'Azzeramento prove'}</h2>
-        <p>Riporta il gioco in preparazione e cancella i risultati della simulazione. Mantiene partecipanti, foto profilo e codici già usati. Non sarà disponibile dopo l’avvio ufficiale.</p>
-        {confirmReset ? <div className="reset-confirm" role="group" aria-label="Conferma azzeramento prove">
-          <strong>Vuoi cancellare i risultati della prova?</strong>
-          <p>Verranno rimossi punti, feed, segnalazioni, missioni, outfit dichiarati e voti di prova. Profili, foto e codici d’ingresso rimarranno.</p>
-          <div className="reset-confirm-actions">
-            <button type="button" disabled={busy} onClick={() => setConfirmReset(false)}>Annulla</button>
-            <button type="button" disabled={busy} onClick={() => void run(resetPracticeAndEvidence, 'Prova azzerata: tutti i punti e il feed sono vuoti. I profili restano pronti per la festa.')}>Conferma azzeramento</button>
-          </div>
-        </div> : <button type="button" disabled={busy} onClick={() => setConfirmReset(true)}>{game.practice_mode ? 'Azzera e torna in preparazione' : 'Azzera dati di prova'}</button>}
-      </section>}
     </section>
   }
 
@@ -1177,10 +1145,9 @@ export default function LiveApp() {
     <main className="game-main">
       {error && <p className="form-error" role="alert">{error}</p>}
       {notice && <p className="form-notice" role="status">{notice}</p>}
-      {game.practice_mode && <div className="practice-banner" role="status">🧪 MODALITÀ PROVA · I punti saranno azzerati prima della partita ufficiale</div>}
       {notificationToast && !(screen === 'ruota' && notificationToast.kind === 'wheel') && <button className="notification-toast" key={notificationToast.id} type="button" onClick={() => { setNotificationToast(null); setScreen('notifiche') }}><span>{notificationEmoji(notificationToast.kind)}</span><strong>{notificationToast.message}</strong><ChevronRight size={18} /></button>}
       {screen === 'gioca' && activePlayer && <>
-        <section className="party-hero"><span className="hero-kicker"><span className="hero-dot" /> 24 DICEMBRE · {game.practice_mode ? 'PROVA GENERALE' : game.state === 'active' ? 'PARTITA IN CORSO' : game.state === 'setup' ? 'IN ATTESA DEL VIA' : 'PARTITA CONCLUSA'}</span><h1>Tutte le feste.<br /><em>Tranne una.</em></h1><p>La serata in cui ogni festività ha qualcosa da dimostrare.</p><span className="hero-spark hero-spark-a" aria-hidden="true">✳</span></section>
+        <section className="party-hero"><span className="hero-kicker"><span className="hero-dot" /> 24 DICEMBRE · {game.state === 'active' ? 'PARTITA IN CORSO' : game.state === 'setup' ? 'IN ATTESA DEL VIA' : 'PARTITA CONCLUSA'}</span><h1>Tutte le feste.<br /><em>Tranne una.</em></h1><p>La serata in cui ogni festività ha qualcosa da dimostrare.</p><span className="hero-spark hero-spark-a" aria-hidden="true">✳</span></section>
         {activeFlashes.length > 0 && <button className="flash-alert" type="button" onClick={() => setScreen('lampo')}><span>⚡</span><div><strong>Bonus Lampo attivo!</strong><small>{activeFlashes[0].title} · {flashTimeText(activeFlashes[0])}</small></div><ChevronRight size={20} /></button>}
         {game.voting_state !== 'not_started' && <button className="vote-alert" type="button" onClick={() => setScreen('vota')}><span>🗳️</span><div><strong>{game.voting_state === 'open' ? 'Votazioni aperte' : game.voting_state === 'revealed' ? 'Premi svelati' : 'Votazioni chiuse'}</strong><small>{game.voting_state === 'open' ? 'Scegli i tuoi preferiti' : 'Scopri i premi speciali'}</small></div><ChevronRight size={20} /></button>}
         {game.presentation_active && <button className="final-alert" type="button" onClick={() => { setFinalStage(0); resetChampionReveal(); setScreen('finale') }}><span>👑</span><div><strong>Premiazione finale</strong><small>Il vincitore sta per essere proclamato</small></div><ChevronRight size={20} /></button>}
@@ -1192,7 +1159,7 @@ export default function LiveApp() {
         {game.whatsapp_group_url && <a className="whatsapp-group-link" href={game.whatsapp_group_url} target="_blank" rel="noopener noreferrer">💬 Apri il gruppo WhatsApp <ChevronRight size={18} /></a>}
         {!activePlayer.photo_path && <div className="photo-reminder"><strong>Manca la tua foto</strong><input type="file" accept="image/*" aria-label="Carica la foto profilo" onChange={(e) => { const file = e.target.files?.[0]; if (file) void run(() => uploadProfilePhoto(game.id, activePlayer.id, file), 'Foto caricata!') }} /></div>}
         <div className="section-title"><div><span className="eyebrow">IL TUO PIANO SEGRETO</span><h2>Missioni</h2></div><span className="round-count">{missions.filter((m) => m.player_id === activeId && m.status === 'approved').length} / {missions.filter((m) => m.player_id === activeId).length}</span></div>
-        <div className="mission-list">{missions.filter((m) => m.player_id === activeId).length ? missions.filter((m) => m.player_id === activeId).map((mission, index) => <article className="mission" key={mission.id}><span className="mission-index">0{index + 1}</span><div><h3>{mission.title}</h3><span><LockKeyhole size={12} /> {mission.status === 'approved' ? 'Convalidata' : mission.status === 'claimed' ? 'In attesa del VAR' : mission.status === 'rejected' ? 'Rifiutata, puoi riprovare' : 'Solo tu puoi vederla'}</span>{game.state !== 'active' && ['assigned', 'rejected'].includes(mission.status) && <p className="mission-not-ready">Potrai segnalarla quando inizierà la prova o la partita.</p>}{game.state === 'active' && ['assigned', 'rejected'].includes(mission.status) && <form className="mission-claim-form" onSubmit={(event) => {
+        <div className="mission-list">{missions.filter((m) => m.player_id === activeId).length ? missions.filter((m) => m.player_id === activeId).map((mission, index) => <article className="mission" key={mission.id}><span className="mission-index">0{index + 1}</span><div><h3>{mission.title}</h3><span><LockKeyhole size={12} /> {mission.status === 'approved' ? 'Convalidata' : mission.status === 'claimed' ? 'In attesa del VAR' : mission.status === 'rejected' ? 'Rifiutata, puoi riprovare' : 'Solo tu puoi vederla'}</span>{game.state !== 'active' && ['assigned', 'rejected'].includes(mission.status) && <p className="mission-not-ready">Potrai segnalarla quando inizierà la partita.</p>}{game.state === 'active' && ['assigned', 'rejected'].includes(mission.status) && <form className="mission-claim-form" onSubmit={(event) => {
               event.preventDefault()
               const note = String(new FormData(event.currentTarget).get('note') ?? '')
               void run(async () => {
